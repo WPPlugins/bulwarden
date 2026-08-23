@@ -1,0 +1,34 @@
+/**
+ * Bulwarden dashboard "support" widget.
+ *
+ * Enqueued by JGMaintenance\Admin\Support_Card::enqueue_assets() on the admin
+ * dashboard only. The provider's accent colour is the one value that can't live
+ * here — it comes from the hub's branding and is injected as the
+ * `--bulw-accent` custom property via wp_add_inline_style().
+ */
+
+.bulw-support-card {
+	border-left: 4px solid var( --bulw-accent, #0f172a );
+	padding-left: 12px;
+}
+
+.bulw-support-logo img {
+	max-height: 48px;
+	max-width: 100%;
+	height: auto;
+}
+
+.bulw-support-intro {
+	font-size: 14px;
+	margin-top: 0;
+}
+
+.bulw-support-actions .button-primary {
+	background: var( --bulw-accent, #0f172a );
+	border-color: var( --bulw-accent, #0f172a );
+}
+
+.bulw-support-detail {
+	color: #50575e;
+	margin-bottom: 0;
+}

@@ -1,0 +1,127 @@
+<?php
+/**
+ * Main orchestrator. Loads the client agent components.
+ *
+ * @package JGMaintenance
+ */
+
+namespace JGMaintenance;
+
+use JGMaintenance\Admin\Settings;
+use JGMaintenance\Admin\Support_Card;
+use JGMaintenance\Backup\Backup_Manager;
+use JGMaintenance\Client\RestController;
+use JGMaintenance\Restore\Restore_Manager;
+use JGMaintenance\Scan\Scan_Manager;
+use JGMaintenance\Support\Audit_Log;
+use JGMaintenance\Support\Settings_Store;
+
+defined( 'ABSPATH' ) || exit;
+
+/**
+ * The plugin is the managed "client" agent only. The managing hub is a
+ * separate webapp that calls the signed `jgm/v1` REST API exposed here.
+ */
+final class Plugin {
+
+	/**
+	 * Singleton instance.
+	 *
+	 * @var Plugin|null
+	 */
+	private static $instance = null;
+
+	/**
+	 * Return the shared instance, booting it on first access.
+	 *
+	 * @return Plugin
+	 */
+	public static function instance() {
+		if ( null === self::$instance ) {
+			self::$instance = new self();
+			self::$instance->boot();
+		}
+		return self::$instance;
+	}
+
+	/**
+	 * Private to enforce the singleton.
+	 */
+	private function __construct() {}
+
+	/**
+	 * Wire up the client agent components and background tasks.
+	 */
+	private function boot() {
+		$this->maybe_upgrade();
+		$this->maybe_seed_backup_excludes();
+
+		$this->safe_init( Settings::class );
+		$this->safe_init( Support_Card::class );
+		$this->safe_init( RestController::class );
+
+		// Background backup runner (scheduled from the /backup REST trigger).
+		add_action( Backup_Manager::CRON_HOOK, array( Backup_Manager::class, 'run' ), 10, 3 );
+
+		// Background restore runner (scheduled from the /restore REST trigger).
+		add_action( Restore_Manager::CRON_HOOK, array( Restore_Manager::class, 'run' ), 10, 6 );
+
+		// Background malware scanner. Unlike backup/restore this hook can fire
+		// many times per scan — each tick works to a time budget, then
+		// reschedules itself until the walk is complete (see Scan_Manager).
+		add_action( Scan_Manager::CRON_HOOK, array( Scan_Manager::class, 'run' ), 10, 3 );
+	}
+
+	/**
+	 * Instantiate and init a single boot component in isolation. A class
+	 * missing or broken mid-deploy (e.g. an interrupted manual file swap that
+	 * leaves some old files alongside some new ones) must not fatal every
+	 * page on the site — same reasoning as Health_Collector's per-test guard.
+	 *
+	 * @param string $class_name Fully-qualified component class name.
+	 */
+	private function safe_init( $class_name ) {
+		try {
+			( new $class_name() )->init();
+		} catch ( \Throwable $e ) {
+			error_log( sprintf( '[Bulwarden] Failed to initialize %s: %s', $class_name, $e->getMessage() ) ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- deliberate: a broken boot component must still surface somewhere even though the site itself stays up.
+		}
+	}
+
+	/**
+	 * Run idempotent schema/setup steps once per plugin version, so an update
+	 * applied without re-activation (e.g. a deploy that copies files) still picks
+	 * up new tables like the audit log.
+	 */
+	private function maybe_upgrade() {
+		$installed = get_option( 'bulw_db_version' );
+		if ( BULW_VERSION === $installed ) {
+			return;
+		}
+		Audit_Log::install();
+		update_option( 'bulw_db_version', BULW_VERSION, false );
+	}
+
+	/**
+	 * Backfill the new default backup exclusions (cache, upgrade, .git, common
+	 * backup-plugin folders — see Settings_Store::default_backup_excludes())
+	 * into any site that already has a stored exclude list, so upgrading the
+	 * plugin can't silently drop protection that used to be unconditional and
+	 * hardcoded. Runs exactly once, guarded by its own marker rather than
+	 * `bulw_db_version` — that version bumps on every future release, and
+	 * re-running this would resurrect a row an admin deliberately deleted.
+	 */
+	private function maybe_seed_backup_excludes() {
+		if ( get_option( 'bulw_backup_excludes_seeded' ) ) {
+			return;
+		}
+
+		$current = array_values( (array) Settings_Store::get( 'backup.exclude_paths', array() ) );
+		$merged  = array_values( array_unique( array_merge( $current, Settings_Store::default_backup_excludes() ) ) );
+
+		if ( $merged !== $current ) {
+			Settings_Store::save( array( 'backup' => array( 'exclude_paths' => $merged ) ) );
+		}
+		update_option( 'bulw_backup_excludes_seeded', '1', false );
+	}
+}

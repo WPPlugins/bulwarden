@@ -1,0 +1,421 @@
+<?php
+/**
+ * Orchestrates a malware scan: verify file integrity against wordpress.org
+ * (Layer A), then walk the site looking for malware signatures (Layer B), and
+ * report the result to the hub.
+ *
+ * **Why this runs in batches.** A full-site signature scan reads every PHP file
+ * on disk, which on a real site is tens of thousands of files. That comfortably
+ * outlives any PHP max_execution_time on shared hosting, so the run is spread
+ * over successive wp-cron ticks: each tick works until its time budget is spent,
+ * saves a resumable cursor, and schedules the next one. Only when the walk
+ * completes is a result compiled and reported — a partial scan is never
+ * presented as a clean one.
+ *
+ * The cursor is a **stack of pending directories**, not a file offset: the stack
+ * stays proportional to the directory count (small) rather than the file count,
+ * so it fits comfortably in an option and resuming costs nothing.
+ *
+ * @package JGMaintenance
+ */
+
+namespace JGMaintenance\Scan;
+
+use JGMaintenance\Support\Audit_Log;
+use JGMaintenance\Support\Settings_Store;
+
+defined( 'ABSPATH' ) || exit;
+
+/**
+ * Runs the malware scan across wp-cron ticks and reports the outcome.
+ */
+class Scan_Manager {
+
+	/** WP-cron hook that advances a scan. */
+	const CRON_HOOK = 'bulw_run_scan';
+
+	/**
+	 * Wall-clock seconds one tick may spend before saving state and rescheduling.
+	 * Kept well under a typical 60s max_execution_time / 30s FastCGI timeout.
+	 */
+	const TIME_BUDGET = 20;
+
+	/** Abandon a run whose state is older than this (seconds) — a stuck scan must not block future ones. */
+	const STATE_TTL = 3600;
+
+	/**
+	 * Schedule a scan. Called from the REST trigger so the request returns at once.
+	 *
+	 * @param string $result_url Absolute hub result URL.
+	 * @param string $token      Single-use scan token.
+	 * @param int    $scan_id    Hub-side scan id (for reporting).
+	 */
+	public static function schedule( $result_url, $token, $scan_id = 0 ) {
+		// A fresh trigger supersedes any half-finished run.
+		Scan_Store::clear_state();
+		Scan_Store::clear_verified_paths();
+		wp_schedule_single_event( time(), self::CRON_HOOK, array( $result_url, $token, (int) $scan_id ) );
+		spawn_cron();
+	}
+
+	/**
+	 * Advance the scan by one tick. Reschedules itself until the walk completes.
+	 *
+	 * Never throws: any failure is reported to the hub so a scan row can't hang
+	 * in "running" forever.
+	 *
+	 * @param string $result_url Absolute hub result URL.
+	 * @param string $token      Single-use scan token.
+	 * @param int    $scan_id    Hub-side scan id.
+	 */
+	public static function run( $result_url, $token, $scan_id = 0 ) {
+		@set_time_limit( 0 ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.PHP.DiscouragedPHPFunctions.runtime_configuration_set_time_limit, Squiz.PHP.DiscouragedFunctions.Discouraged -- each tick works to its own TIME_BUDGET and reschedules itself; this only guards against a host default well under that budget. Runs in background wp-cron, not a user-facing request.
+		ignore_user_abort( true );
+
+		try {
+			$state = Scan_Store::get_state();
+			if ( ! is_array( $state ) || empty( $state['started_at'] )
+				|| ( time() - (int) $state['started_at'] ) > self::STATE_TTL ) {
+				$state = self::initial_state();
+			}
+
+			$deadline = microtime( true ) + self::TIME_BUDGET;
+
+			if ( 'checksums' === $state['phase'] ) {
+				$state = self::run_checksums( $state );
+				// Checksum verification is network-bound and done in one pass;
+				// hand the rest of this tick to the file walk.
+			}
+
+			$state = self::walk( $state, $deadline );
+
+			if ( ! empty( $state['dirs'] ) ) {
+				// More to do: persist and come back on the next tick.
+				Scan_Store::save_state( $state );
+				wp_schedule_single_event( time() + 5, self::CRON_HOOK, array( $result_url, $token, (int) $scan_id ) );
+				spawn_cron();
+				return;
+			}
+
+			$result = self::compile( $state, $scan_id );
+			Scan_Store::save_result( $result );
+			Scan_Store::clear_state();
+			Scan_Store::clear_verified_paths();
+
+			Audit_Log::record(
+				Audit_Log::SCAN_COMPLETED,
+				array(
+					'scan_id'  => (int) $scan_id,
+					'critical' => $result['counts']['critical'],
+					'warning'  => $result['counts']['warning'],
+					'files'    => $result['files_scanned'],
+				)
+			);
+
+			Scan_Reporter::report( $result_url, $token, array_merge( array( 'status' => 'done' ), $result ) );
+		} catch ( \Throwable $e ) {
+			Scan_Store::clear_state();
+			Scan_Store::clear_verified_paths();
+			Audit_Log::record(
+				Audit_Log::SCAN_FAILED,
+				array(
+					'scan_id' => (int) $scan_id,
+					'error'   => $e->getMessage(),
+				)
+			);
+			Scan_Reporter::report_failure( $result_url, $token, $e->getMessage() );
+		}
+	}
+
+	/**
+	 * Fresh run state.
+	 *
+	 * @return array
+	 */
+	private static function initial_state() {
+		return array(
+			'phase'         => 'checksums',
+			'started_at'    => time(),
+			'dirs'          => array( wp_normalize_path( untrailingslashit( ABSPATH ) ) ),
+			'findings'      => array(),
+			'files_scanned' => 0,
+			'verified'      => 0,
+			'unverifiable'  => array(),
+			'core_checked'  => false,
+		);
+	}
+
+	/**
+	 * Layer A: verify core, plugin, and active-theme files against published
+	 * (or, for the theme, locally rebuilt — see `Checksum_Verifier::verify_theme()`)
+	 * checksums.
+	 *
+	 * Also persists the set of paths that verified clean (`Scan_Store`'s own
+	 * option, not `$state`) so Layer B can skip them — see `Checksum_Verifier`'s
+	 * docblock for why a checksum match makes a signature match moot.
+	 *
+	 * @param array $state Run state.
+	 * @return array Updated state.
+	 */
+	private static function run_checksums( array $state ) {
+		$core                  = Checksum_Verifier::verify_core();
+		$state['findings']     = array_merge( $state['findings'], $core['findings'] );
+		$state['verified']    += (int) $core['verified'];
+		$state['core_checked'] = (bool) $core['checked'];
+
+		$verified_paths = array_fill_keys( $core['verified_paths'], true );
+
+		foreach ( self::installed_plugins() as $slug => $version ) {
+			$result             = Checksum_Verifier::verify_plugin( $slug, $version );
+			$state['findings']  = array_merge( $state['findings'], $result['findings'] );
+			$state['verified'] += (int) $result['verified'];
+			if ( ! $result['checked'] ) {
+				// Not a finding — just an honest note about coverage.
+				$state['unverifiable'][] = $slug;
+			}
+			foreach ( $result['verified_paths'] as $path ) {
+				$verified_paths[ $path ] = true;
+			}
+		}
+
+		$theme = wp_get_theme();
+		if ( $theme->exists() ) {
+			$result             = Checksum_Verifier::verify_theme( $theme->get_stylesheet(), (string) $theme->get( 'Version' ) );
+			$state['findings']  = array_merge( $state['findings'], $result['findings'] );
+			$state['verified'] += (int) $result['verified'];
+			if ( ! $result['checked'] ) {
+				$state['unverifiable'][] = $theme->get_stylesheet();
+			}
+			foreach ( $result['verified_paths'] as $path ) {
+				$verified_paths[ $path ] = true;
+			}
+		}
+
+		Scan_Store::save_verified_paths( $verified_paths );
+
+		$state['phase'] = 'files';
+		return $state;
+	}
+
+	/**
+	 * Installed plugins as slug => version, skipping single-file plugins (which
+	 * have no checksum manifest).
+	 *
+	 * @return array
+	 */
+	private static function installed_plugins() {
+		require_once ABSPATH . 'wp-admin/includes/plugin.php';
+
+		$plugins = array();
+		foreach ( get_plugins() as $file => $data ) {
+			$parts = explode( '/', $file );
+			if ( count( $parts ) < 2 ) {
+				continue; // Single-file plugin: no checksum manifest exists.
+			}
+			$slug = $parts[0];
+			if ( '' !== $slug && ! empty( $data['Version'] ) ) {
+				$plugins[ $slug ] = $data['Version'];
+			}
+		}
+		return $plugins;
+	}
+
+	/**
+	 * Layer B: walk pending directories until the time budget is spent.
+	 *
+	 * @param array $state    Run state.
+	 * @param float $deadline microtime(true) at which to stop.
+	 * @return array Updated state.
+	 */
+	private static function walk( array $state, $deadline ) {
+		$root     = trailingslashit( wp_normalize_path( ABSPATH ) );
+		$skip     = self::skip_dirs();
+		$uploads  = self::uploads_dir();
+		$verified = Scan_Store::get_verified_paths();
+
+		while ( ! empty( $state['dirs'] ) ) {
+			if ( microtime( true ) >= $deadline ) {
+				return $state; // Out of time; the caller persists and reschedules.
+			}
+
+			$dir    = array_pop( $state['dirs'] );
+			$handle = @opendir( $dir ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.directory_opendir
+			if ( ! $handle ) {
+				continue;
+			}
+
+			// Assignment-in-condition is the idiomatic readdir() loop.
+			while ( false !== ( $entry = readdir( $handle ) ) ) { // phpcs:ignore WordPress.CodeAnalysis.AssignmentInCondition.FoundInWhileCondition, Generic.CodeAnalysis.AssignmentInCondition.FoundInWhileCondition, WordPress.WP.AlternativeFunctions.directory_readdir
+				if ( '.' === $entry || '..' === $entry ) {
+					continue;
+				}
+				$path = $dir . '/' . $entry;
+
+				if ( is_link( $path ) ) {
+					continue; // Never follow symlinks out of the site tree.
+				}
+
+				if ( is_dir( $path ) ) {
+					if ( ! self::is_skipped( $path, $skip ) ) {
+						$state['dirs'][] = $path;
+					}
+					continue;
+				}
+
+				if ( ! is_file( $path ) ) {
+					continue;
+				}
+
+				$relative = 0 === strpos( $path, $root ) ? substr( $path, strlen( $root ) ) : $path;
+
+				if ( isset( $verified[ $relative ] ) ) {
+					// Layer A already proved this file byte-identical to the
+					// published release — a Layer B pattern match here can only
+					// be part of that release itself, not evidence of compromise
+					// on this site.
+					++$state['files_scanned'];
+					continue;
+				}
+
+				$in_uploads = '' !== $uploads && 0 === strpos( $path, $uploads );
+				if ( ! Signature_Scanner::should_scan( $path, $in_uploads ) ) {
+					continue;
+				}
+
+				$found = Signature_Scanner::scan_file( $path, $relative, $in_uploads );
+				if ( ! empty( $found ) ) {
+					$state['findings'] = array_merge( $state['findings'], $found );
+				}
+				++$state['files_scanned'];
+
+				if ( microtime( true ) >= $deadline ) {
+					// Stop mid-directory: push it back so the remaining entries
+					// are picked up next tick. Re-reading the ones already done
+					// is cheap next to losing the whole directory.
+					closedir( $handle ); // phpcs:ignore WordPress.WP.AlternativeFunctions.directory_closedir
+					$state['dirs'][] = $dir;
+					return $state;
+				}
+			}
+			closedir( $handle ); // phpcs:ignore WordPress.WP.AlternativeFunctions.directory_closedir
+		}
+
+		return $state;
+	}
+
+	/**
+	 * Absolute, normalized uploads directory (or '' if unavailable).
+	 *
+	 * @return string
+	 */
+	private static function uploads_dir() {
+		$uploads = wp_upload_dir();
+		return empty( $uploads['basedir'] ) ? '' : wp_normalize_path( $uploads['basedir'] );
+	}
+
+	/**
+	 * Directories never walked. Reuses the backup exclusions — an admin who
+	 * excluded a folder from backups (a legacy backup plugin's dump directory,
+	 * say) does not want it scanned either.
+	 *
+	 * @return array
+	 */
+	private static function skip_dirs() {
+		$uploads = wp_upload_dir();
+		$dirs    = array(
+			trailingslashit( $uploads['basedir'] ) . 'bulw-backups',
+			trailingslashit( WP_CONTENT_DIR ) . 'cache',
+			trailingslashit( WP_CONTENT_DIR ) . 'upgrade',
+			trailingslashit( ABSPATH ) . 'node_modules',
+			// This plugin's own directory. It isn't on wordpress.org, so Layer A
+			// can never verify it — and its own source (this file's docblocks and
+			// pattern labels, which quote the very strings Layer B looks for, as
+			// documentation) would otherwise flag itself every run.
+			untrailingslashit( BULW_PLUGIN_DIR ),
+		);
+
+		foreach ( (array) Settings_Store::get( 'backup.exclude_paths', array() ) as $relative ) {
+			$relative = ltrim( (string) $relative, '/' );
+			if ( '' !== $relative ) {
+				$dirs[] = trailingslashit( ABSPATH ) . $relative;
+			}
+		}
+
+		return array_map( 'wp_normalize_path', array_map( 'untrailingslashit', $dirs ) );
+	}
+
+	/**
+	 * Whether a directory is excluded.
+	 *
+	 * @param string $path Normalized absolute path.
+	 * @param array  $skip Normalized skip list.
+	 * @return bool
+	 */
+	private static function is_skipped( $path, array $skip ) {
+		$path = wp_normalize_path( untrailingslashit( $path ) );
+		foreach ( $skip as $dir ) {
+			if ( '' !== $dir && ( $path === $dir || 0 === strpos( $path, $dir . '/' ) ) ) {
+				return true;
+			}
+		}
+		// Skip anything named like a VCS/dependency directory wherever it appears.
+		$name = basename( $path );
+		return in_array( $name, array( '.git', '.svn', 'node_modules', '.wp-cli' ), true );
+	}
+
+	/**
+	 * Turn finished run state into the reportable result payload.
+	 *
+	 * @param array $state   Completed run state.
+	 * @param int   $scan_id Hub-side scan id.
+	 * @return array
+	 */
+	private static function compile( array $state, $scan_id ) {
+		$counts = array(
+			'critical' => 0,
+			'warning'  => 0,
+			'info'     => 0,
+		);
+		foreach ( $state['findings'] as $finding ) {
+			$severity = isset( $finding['severity'] ) ? $finding['severity'] : 'info';
+			if ( isset( $counts[ $severity ] ) ) {
+				++$counts[ $severity ];
+			}
+		}
+
+		// Worst first, so a truncated list still leads with what matters.
+		$order    = array(
+			'critical' => 0,
+			'warning'  => 1,
+			'info'     => 2,
+		);
+		$findings = $state['findings'];
+		usort(
+			$findings,
+			function ( $a, $b ) use ( $order ) {
+				$rank_a = isset( $order[ $a['severity'] ] ) ? $order[ $a['severity'] ] : 3;
+				$rank_b = isset( $order[ $b['severity'] ] ) ? $order[ $b['severity'] ] : 3;
+				if ( $rank_a === $rank_b ) {
+					return strcmp( (string) $a['path'], (string) $b['path'] );
+				}
+				return $rank_a - $rank_b;
+			}
+		);
+
+		return array(
+			'scan_id'        => (int) $scan_id,
+			'generated_at'   => time(),
+			'plugin_version' => BULW_VERSION,
+			'files_scanned'  => (int) $state['files_scanned'],
+			'files_verified' => (int) $state['verified'],
+			'core_checked'   => (bool) $state['core_checked'],
+			// Plugins with no published checksums (premium/bespoke). Reported so
+			// the hub can state honestly how much of the site was verifiable,
+			// rather than implying full coverage.
+			'unverifiable'   => array_values( array_unique( $state['unverifiable'] ) ),
+			'counts'         => $counts,
+			'total_findings' => count( $findings ),
+			'findings'       => $findings,
+		);
+	}
+}

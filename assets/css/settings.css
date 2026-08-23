@@ -1,0 +1,1181 @@
+/**
+ * Bulwarden settings screen.
+ *
+ * Enqueued by JGMaintenance\Admin\Settings::enqueue_assets(), only on this
+ * plugin's own admin screen. The agency's accent colour is the one value that
+ * can't live here — it is pushed by the hub and injected as `--bulw-accent`
+ * (plus a legible `--bulw-accent-ink`) via wp_add_inline_style().
+ *
+ * Directional properties are logical (inline-start/end rather than left/right)
+ * so the screen reads correctly in RTL without a second stylesheet.
+ */
+
+.bulw-wrap {
+	--bulw-accent: #0f172a;
+	--bulw-accent-ink: #fff;
+
+	--bulw-surface: #fff;
+	--bulw-surface-soft: #f6f7f7;
+	--bulw-border: #dcdcde;
+	--bulw-border-soft: #f0f0f1;
+
+	--bulw-ink: #1d2327;
+	--bulw-ink-soft: #50575e;
+	--bulw-ink-faint: #787c82;
+
+	--bulw-ok: #00733f;
+	--bulw-ok-soft: #edf7f0;
+	--bulw-warn: #8a6100;
+	--bulw-warn-soft: #fcf6e6;
+	--bulw-bad: #b32d2e;
+	--bulw-bad-soft: #fcf2f2;
+	--bulw-info: #2271b1;
+	--bulw-info-soft: #f0f6fc;
+
+	--bulw-radius: 8px;
+	--bulw-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+
+	max-width: 1440px;
+}
+
+/* --- Masthead ------------------------------------------------------------ */
+
+.bulw-masthead {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px 20px;
+	margin: 16px 0 4px;
+}
+
+.bulw-masthead__brand {
+	display: flex;
+	align-items: center;
+	gap: 14px;
+	min-width: 0;
+}
+
+.bulw-masthead__mark {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 44px;
+	height: 44px;
+	border-radius: 10px;
+	background: var( --bulw-accent );
+	color: var( --bulw-accent-ink );
+	flex: 0 0 auto;
+}
+
+.bulw-masthead__mark .dashicons {
+	font-size: 24px;
+	width: 24px;
+	height: 24px;
+}
+
+.bulw-masthead__names {
+	min-width: 0;
+}
+
+.bulw-wrap h1.bulw-masthead__title {
+	margin: 0;
+	padding: 0;
+	font-size: 22px;
+	line-height: 1.2;
+	font-weight: 600;
+	color: var( --bulw-ink );
+}
+
+.bulw-masthead__sub {
+	margin: 2px 0 0;
+	color: var( --bulw-ink-soft );
+	font-size: 13px;
+}
+
+/* --- Status pill --------------------------------------------------------- */
+
+.bulw-pill {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	margin: 0;
+	padding: 6px 14px;
+	border: 1px solid var( --bulw-border );
+	border-radius: 999px;
+	background: var( --bulw-surface );
+	box-shadow: var( --bulw-shadow );
+	font-size: 13px;
+	font-weight: 600;
+	color: var( --bulw-ink );
+	white-space: nowrap;
+}
+
+.bulw-pill__dot {
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	background: var( --bulw-ink-faint );
+	flex: 0 0 auto;
+}
+
+.bulw-pill--ok .bulw-pill__dot {
+	background: var( --bulw-ok );
+}
+
+.bulw-pill--idle {
+	color: var( --bulw-ink-soft );
+}
+
+/* --- Setup checklist ----------------------------------------------------- */
+
+.bulw-setup {
+	margin: 20px 0 0;
+	padding: 20px 24px 24px;
+	border: 1px solid var( --bulw-border );
+	border-radius: var( --bulw-radius );
+	background: var( --bulw-surface );
+	box-shadow: var( --bulw-shadow );
+}
+
+.bulw-setup__title {
+	margin: 0;
+	font-size: 16px;
+	line-height: 1.4;
+}
+
+.bulw-setup__lead {
+	margin: 4px 0 0;
+	color: var( --bulw-ink-soft );
+	font-size: 13px;
+}
+
+.bulw-steps {
+	display: grid;
+	grid-template-columns: repeat( auto-fit, minmax( 240px, 1fr ) );
+	gap: 20px;
+	margin: 20px 0 0;
+	padding: 0;
+	list-style: none;
+	counter-reset: none;
+}
+
+.bulw-step {
+	display: flex;
+	gap: 12px;
+	margin: 0;
+}
+
+.bulw-step__marker {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 26px;
+	height: 26px;
+	border-radius: 50%;
+	border: 1px solid var( --bulw-border );
+	background: var( --bulw-surface-soft );
+	color: var( --bulw-ink-faint );
+	font-size: 13px;
+	font-weight: 600;
+	flex: 0 0 auto;
+}
+
+.bulw-step__marker .dashicons {
+	font-size: 18px;
+	width: 18px;
+	height: 18px;
+}
+
+.bulw-step.is-current .bulw-step__marker {
+	background: var( --bulw-accent );
+	border-color: var( --bulw-accent );
+	color: var( --bulw-accent-ink );
+}
+
+.bulw-step.is-done .bulw-step__marker {
+	background: var( --bulw-ok-soft );
+	border-color: var( --bulw-ok );
+	color: var( --bulw-ok );
+}
+
+.bulw-step__body {
+	min-width: 0;
+}
+
+.bulw-step__title {
+	margin: 2px 0 0;
+	font-size: 14px;
+	line-height: 1.4;
+}
+
+.bulw-step.is-waiting .bulw-step__title,
+.bulw-step.is-waiting .bulw-step__text {
+	color: var( --bulw-ink-faint );
+}
+
+.bulw-step__text {
+	margin: 4px 0 10px;
+	color: var( --bulw-ink-soft );
+	font-size: 13px;
+	line-height: 1.6;
+}
+
+.bulw-step.is-done .bulw-step__text {
+	margin-bottom: 0;
+}
+
+/* --- Status tiles -------------------------------------------------------- */
+
+.bulw-tiles {
+	display: grid;
+	grid-template-columns: repeat( auto-fit, minmax( 200px, 1fr ) );
+	gap: 12px;
+	margin: 20px 0 0;
+}
+
+.bulw-tile {
+	display: grid;
+	grid-template-columns: 24px 1fr;
+	grid-template-rows: auto auto auto;
+	column-gap: 10px;
+	padding: 14px 16px;
+	border: 1px solid var( --bulw-border );
+	border-inline-start-width: 3px;
+	border-radius: var( --bulw-radius );
+	background: var( --bulw-surface );
+	box-shadow: var( --bulw-shadow );
+}
+
+.bulw-tile__icon {
+	grid-row: 1 / span 2;
+	font-size: 20px;
+	width: 20px;
+	height: 20px;
+	margin-top: 2px;
+	color: var( --bulw-ink-faint );
+}
+
+.bulw-tile__label {
+	font-size: 11px;
+	font-weight: 600;
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
+	color: var( --bulw-ink-faint );
+}
+
+.bulw-tile__value {
+	font-size: 16px;
+	line-height: 1.3;
+	color: var( --bulw-ink );
+}
+
+.bulw-tile__meta {
+	grid-column: 2;
+	margin-top: 2px;
+	font-size: 12px;
+	color: var( --bulw-ink-soft );
+	overflow-wrap: anywhere;
+}
+
+.bulw-tile--ok {
+	border-inline-start-color: var( --bulw-ok );
+}
+
+.bulw-tile--ok .bulw-tile__icon {
+	color: var( --bulw-ok );
+}
+
+.bulw-tile--warn {
+	border-inline-start-color: var( --bulw-warn );
+}
+
+.bulw-tile--warn .bulw-tile__icon {
+	color: var( --bulw-warn );
+}
+
+.bulw-tile--bad {
+	border-inline-start-color: var( --bulw-bad );
+}
+
+.bulw-tile--bad .bulw-tile__icon {
+	color: var( --bulw-bad );
+}
+
+.bulw-tile--busy {
+	border-inline-start-color: var( --bulw-info );
+}
+
+.bulw-tile--busy .bulw-tile__icon {
+	color: var( --bulw-info );
+}
+
+.bulw-tile--idle {
+	border-inline-start-color: var( --bulw-border );
+}
+
+/* --- Two-column layout --------------------------------------------------- */
+
+.bulw-layout {
+	display: grid;
+	grid-template-columns: minmax( 0, 1fr ) 360px;
+	align-items: start;
+	gap: 20px;
+	margin: 20px 0 40px;
+}
+
+.bulw-column {
+	display: grid;
+	gap: 20px;
+	min-width: 0;
+}
+
+@media screen and ( max-width: 1200px ) {
+
+	.bulw-layout {
+		grid-template-columns: minmax( 0, 1fr );
+	}
+}
+
+/* --- Cards --------------------------------------------------------------- */
+
+.bulw-card {
+	border: 1px solid var( --bulw-border );
+	border-radius: var( --bulw-radius );
+	background: var( --bulw-surface );
+	box-shadow: var( --bulw-shadow );
+	scroll-margin-top: 60px;
+}
+
+.bulw-card__head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: 12px;
+	padding: 18px 24px;
+	border-bottom: 1px solid var( --bulw-border-soft );
+}
+
+.bulw-card__heading {
+	min-width: 0;
+}
+
+.bulw-card__title {
+	margin: 0;
+	font-size: 15px;
+	line-height: 1.4;
+	font-weight: 600;
+}
+
+.bulw-card__sub {
+	margin: 4px 0 0;
+	max-width: 62ch;
+	color: var( --bulw-ink-soft );
+	font-size: 13px;
+	line-height: 1.6;
+}
+
+.bulw-card__action {
+	flex: 0 0 auto;
+}
+
+.bulw-card__body {
+	padding: 20px 24px 24px;
+}
+
+.bulw-card__body--flush {
+	padding: 0;
+}
+
+/* --- Inline notes -------------------------------------------------------- */
+
+.bulw-inline-note {
+	display: flex;
+	align-items: flex-start;
+	gap: 10px;
+	margin: 0 0 20px;
+	padding: 12px 14px;
+	border-radius: 6px;
+	font-size: 13px;
+	line-height: 1.6;
+}
+
+.bulw-inline-note .dashicons {
+	flex: 0 0 auto;
+	margin-top: 1px;
+}
+
+.bulw-inline-note--idle {
+	background: var( --bulw-info-soft );
+	color: var( --bulw-ink );
+}
+
+.bulw-inline-note--idle .dashicons {
+	color: var( --bulw-info );
+}
+
+.bulw-inline-note--warn {
+	background: var( --bulw-warn-soft );
+	color: var( --bulw-ink );
+}
+
+.bulw-inline-note--warn .dashicons {
+	color: var( --bulw-warn );
+}
+
+/* --- Live run panel (backup / scan) -------------------------------------- */
+
+.bulw-run {
+	margin: 0 0 20px;
+	padding: 16px 18px;
+	border: 1px solid var( --bulw-border );
+	border-inline-start-width: 3px;
+	border-radius: 6px;
+	background: var( --bulw-surface-soft );
+}
+
+.bulw-run--busy {
+	border-inline-start-color: var( --bulw-info );
+}
+
+.bulw-run--ok {
+	border-inline-start-color: var( --bulw-ok );
+}
+
+.bulw-run--warn {
+	border-inline-start-color: var( --bulw-warn );
+	background: var( --bulw-warn-soft );
+}
+
+.bulw-run--bad {
+	border-inline-start-color: var( --bulw-bad );
+	background: var( --bulw-bad-soft );
+}
+
+.bulw-run__head {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 4px 10px;
+	margin: 0;
+	font-size: 13px;
+}
+
+.bulw-run__spinner {
+	display: none;
+	width: 13px;
+	height: 13px;
+	border: 2px solid var( --bulw-border );
+	border-top-color: var( --bulw-info );
+	border-radius: 50%;
+	flex: 0 0 auto;
+}
+
+.bulw-run--busy .bulw-run__spinner {
+	display: block;
+	animation: bulw-spin 0.9s linear infinite;
+}
+
+@keyframes bulw-spin {
+
+	to {
+		transform: rotate( 360deg );
+	}
+}
+
+@media ( prefers-reduced-motion: reduce ) {
+
+	.bulw-run--busy .bulw-run__spinner {
+		animation: none;
+		border-top-color: var( --bulw-info );
+	}
+}
+
+.bulw-run__detail {
+	color: var( --bulw-ink-soft );
+	overflow-wrap: anywhere;
+}
+
+/*
+ * Stacked, not a row: the run log opens to a 220px-tall block, and sitting it
+ * beside the cancel button leaves the button floating in the vertical middle
+ * of a column of log lines with a hand's width of nothing between them.
+ */
+.bulw-run__foot {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 12px;
+	margin-top: 12px;
+}
+
+.bulw-run__foot > * {
+	max-width: 100%;
+}
+
+.bulw-run__foot .bulw-log {
+	align-self: stretch;
+}
+
+.bulw-run__foot:empty {
+	margin-top: 0;
+}
+
+.bulw-run__cancel {
+	margin: 0;
+}
+
+/*
+ * The one shared utility class. Visibility here is toggled by a class rather
+ * than an inline style attribute: plugin output on WordPress.org is checked for
+ * inline styling, and `element.style.display = ''` (the obvious JS) resolves
+ * back to whatever the stylesheet says — which is how the progress bar used to
+ * stay hidden for an entire backup.
+ */
+.bulw-wrap .is-hidden {
+	display: none;
+}
+
+/* --- Phase stepper ------------------------------------------------------- */
+
+.bulw-phases {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px 18px;
+	margin: 14px 0 0;
+	padding: 0;
+	list-style: none;
+}
+
+.bulw-phase {
+	display: flex;
+	align-items: center;
+	gap: 7px;
+	margin: 0;
+	font-size: 12px;
+	color: var( --bulw-ink-faint );
+}
+
+.bulw-phase__dot {
+	width: 9px;
+	height: 9px;
+	border: 1px solid var( --bulw-border );
+	border-radius: 50%;
+	background: var( --bulw-surface );
+}
+
+.bulw-phase.is-done {
+	color: var( --bulw-ink-soft );
+}
+
+.bulw-phase.is-done .bulw-phase__dot {
+	background: var( --bulw-ok );
+	border-color: var( --bulw-ok );
+}
+
+.bulw-phase.is-current {
+	color: var( --bulw-ink );
+	font-weight: 600;
+}
+
+.bulw-phase.is-current .bulw-phase__dot {
+	background: var( --bulw-info );
+	border-color: var( --bulw-info );
+}
+
+/* --- Progress bar -------------------------------------------------------- */
+
+.bulw-progress {
+	display: none;
+	height: 6px;
+	margin-top: 12px;
+	border-radius: 3px;
+	background: #e0e0e1;
+	overflow: hidden;
+}
+
+.bulw-progress.is-visible {
+	display: block;
+}
+
+.bulw-progress__bar {
+	height: 100%;
+	width: 0;
+	background: var( --bulw-info );
+	transition: width 0.3s ease;
+}
+
+@media ( prefers-reduced-motion: reduce ) {
+
+	.bulw-progress__bar {
+		transition: none;
+	}
+}
+
+/* --- Run log ------------------------------------------------------------- */
+
+.bulw-log {
+	font-size: 12px;
+}
+
+.bulw-log > summary {
+	cursor: pointer;
+	color: var( --bulw-ink-soft );
+}
+
+.bulw-log__lines {
+	max-height: 220px;
+	margin: 8px 0 0;
+	padding: 10px 12px;
+	overflow: auto;
+	border: 1px solid var( --bulw-border );
+	border-radius: 4px;
+	background: var( --bulw-surface );
+	font-size: 12px;
+	line-height: 1.6;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	color: var( --bulw-ink-soft );
+}
+
+.bulw-log__lines:empty::before {
+	content: attr( data-empty );
+}
+
+/* --- Fact rows ----------------------------------------------------------- */
+
+.bulw-facts {
+	display: grid;
+	grid-template-columns: repeat( auto-fit, minmax( 240px, 1fr ) );
+	gap: 12px 24px;
+	margin: 0 0 24px;
+	padding: 0 0 20px;
+	border-bottom: 1px solid var( --bulw-border-soft );
+}
+
+.bulw-fact {
+	margin: 0;
+	min-width: 0;
+}
+
+.bulw-fact dt {
+	margin: 0;
+	font-size: 11px;
+	font-weight: 600;
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
+	color: var( --bulw-ink-faint );
+}
+
+.bulw-fact dd {
+	margin: 4px 0 0;
+	font-size: 14px;
+	color: var( --bulw-ink );
+	overflow-wrap: anywhere;
+}
+
+.bulw-fact__aside {
+	display: block;
+	margin-top: 2px;
+	font-size: 12px;
+	color: var( --bulw-ink-faint );
+}
+
+/* --- Fields -------------------------------------------------------------- */
+
+.bulw-form {
+	margin: 0;
+}
+
+.bulw-field {
+	display: grid;
+	grid-template-columns: 180px minmax( 0, 1fr );
+	gap: 4px 24px;
+	margin: 0 0 22px;
+}
+
+.bulw-field--stacked {
+	grid-template-columns: minmax( 0, 1fr );
+	gap: 6px;
+}
+
+@media screen and ( max-width: 782px ) {
+
+	.bulw-field {
+		grid-template-columns: minmax( 0, 1fr );
+		gap: 6px;
+	}
+}
+
+.bulw-field__label {
+	display: block;
+	padding-top: 6px;
+	font-size: 13px;
+	font-weight: 600;
+	color: var( --bulw-ink );
+}
+
+.bulw-field--stacked .bulw-field__label {
+	padding-top: 0;
+}
+
+.bulw-field__control {
+	min-width: 0;
+}
+
+.bulw-inputgroup {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+}
+
+/*
+ * A passphrase box stretched across a 900px card reads as a paragraph field.
+ * The sidebar's stacked fields are exempt: the connect string is one long
+ * token and wants every pixel it can get.
+ */
+.bulw-form .bulw-inputgroup {
+	max-width: 520px;
+}
+
+.bulw-inputgroup input[type="text"],
+.bulw-inputgroup input[type="password"] {
+	flex: 1 1 220px;
+	min-width: 0;
+}
+
+.bulw-inputgroup .button {
+	flex: 0 0 auto;
+}
+
+.bulw-help {
+	margin: 8px 0 0;
+	max-width: 68ch;
+	color: var( --bulw-ink-soft );
+	font-size: 12px;
+	line-height: 1.7;
+}
+
+.bulw-help code {
+	font-size: 11px;
+	padding: 1px 5px;
+	background: var( --bulw-surface-soft );
+}
+
+.bulw-form__submit {
+	margin: 0;
+	padding-top: 4px;
+}
+
+/* --- Exclusion rows ------------------------------------------------------ */
+
+.bulw-excludes {
+	display: grid;
+	gap: 6px;
+	max-width: 460px;
+}
+
+.bulw-exclude-row {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.bulw-exclude-row input[type="text"] {
+	flex: 1 1 auto;
+	min-width: 0;
+	font-size: 12px;
+}
+
+.bulw-exclude-remove {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 28px;
+	height: 28px;
+	padding: 0;
+	border: 1px solid transparent;
+	border-radius: 4px;
+	background: none;
+	color: var( --bulw-ink-faint );
+	cursor: pointer;
+	flex: 0 0 auto;
+}
+
+.bulw-exclude-remove:hover,
+.bulw-exclude-remove:focus {
+	border-color: var( --bulw-bad );
+	color: var( --bulw-bad );
+}
+
+.bulw-exclude-remove .dashicons {
+	font-size: 18px;
+	width: 18px;
+	height: 18px;
+}
+
+.bulw-excludes__add {
+	margin: 10px 0 0;
+}
+
+/* --- Scan verdict -------------------------------------------------------- */
+
+.bulw-verdict {
+	display: flex;
+	align-items: flex-start;
+	gap: 12px;
+	padding: 16px 18px;
+	border-radius: 6px;
+	background: var( --bulw-surface-soft );
+}
+
+.bulw-verdict__icon {
+	font-size: 22px;
+	width: 22px;
+	height: 22px;
+	flex: 0 0 auto;
+}
+
+.bulw-verdict--ok {
+	background: var( --bulw-ok-soft );
+}
+
+.bulw-verdict--ok .bulw-verdict__icon {
+	color: var( --bulw-ok );
+}
+
+.bulw-verdict--warn {
+	background: var( --bulw-warn-soft );
+}
+
+.bulw-verdict--warn .bulw-verdict__icon {
+	color: var( --bulw-warn );
+}
+
+.bulw-verdict--bad {
+	background: var( --bulw-bad-soft );
+}
+
+.bulw-verdict--bad .bulw-verdict__icon {
+	color: var( --bulw-bad );
+}
+
+.bulw-verdict__title {
+	display: block;
+	font-size: 14px;
+	color: var( --bulw-ink );
+}
+
+.bulw-verdict__meta {
+	display: block;
+	margin-top: 3px;
+	font-size: 12px;
+	color: var( --bulw-ink-soft );
+}
+
+/* --- Findings ------------------------------------------------------------ */
+
+.bulw-findings {
+	margin-top: 16px;
+	font-size: 13px;
+}
+
+.bulw-findings > summary {
+	cursor: pointer;
+	font-weight: 600;
+	color: var( --bulw-ink );
+}
+
+.bulw-findings__list {
+	margin: 12px 0 0;
+	padding: 0;
+	list-style: none;
+}
+
+.bulw-finding {
+	margin: 0;
+	padding: 12px 0;
+	border-top: 1px solid var( --bulw-border-soft );
+}
+
+.bulw-finding__head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	margin: 0;
+}
+
+.bulw-finding__label {
+	font-weight: 600;
+}
+
+.bulw-finding__count {
+	color: var( --bulw-ink-faint );
+	font-size: 12px;
+}
+
+.bulw-finding__paths {
+	margin: 6px 0 0;
+	padding: 0;
+	list-style: none;
+}
+
+.bulw-finding__paths li {
+	margin: 2px 0;
+	font-size: 12px;
+	overflow-wrap: anywhere;
+}
+
+.bulw-finding__paths code {
+	padding: 1px 5px;
+	background: var( --bulw-surface-soft );
+	font-size: 11px;
+}
+
+.bulw-finding__more {
+	color: var( --bulw-ink-faint );
+}
+
+.bulw-sev {
+	display: inline-block;
+	padding: 2px 8px;
+	border-radius: 999px;
+	font-size: 11px;
+	font-weight: 600;
+	letter-spacing: 0.02em;
+	text-transform: uppercase;
+	background: var( --bulw-surface-soft );
+	color: var( --bulw-ink-soft );
+}
+
+.bulw-sev--critical {
+	background: var( --bulw-bad-soft );
+	color: var( --bulw-bad );
+}
+
+.bulw-sev--warning {
+	background: var( --bulw-warn-soft );
+	color: var( --bulw-warn );
+}
+
+.bulw-sev--info {
+	background: var( --bulw-info-soft );
+	color: var( --bulw-info );
+}
+
+/* --- Empty states -------------------------------------------------------- */
+
+.bulw-empty {
+	margin: 0;
+	color: var( --bulw-ink-faint );
+	font-size: 13px;
+	font-style: italic;
+}
+
+.bulw-empty--padded {
+	padding: 20px 24px;
+}
+
+/* --- Activity log -------------------------------------------------------- */
+
+.bulw-activity {
+	width: 100%;
+	border-collapse: collapse;
+	font-size: 13px;
+}
+
+.bulw-activity th {
+	padding: 10px 24px;
+	border-bottom: 1px solid var( --bulw-border-soft );
+	background: var( --bulw-surface-soft );
+	text-align: start;
+	font-size: 11px;
+	font-weight: 600;
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
+	color: var( --bulw-ink-faint );
+}
+
+.bulw-activity td {
+	padding: 10px 24px;
+	border-bottom: 1px solid var( --bulw-border-soft );
+	vertical-align: top;
+}
+
+.bulw-activity tr:last-child td {
+	border-bottom: 0;
+}
+
+.bulw-activity__when {
+	white-space: nowrap;
+	color: var( --bulw-ink-soft );
+}
+
+.bulw-activity__when span {
+	cursor: help;
+}
+
+.bulw-activity__action .dashicons {
+	font-size: 16px;
+	width: 16px;
+	height: 16px;
+	margin-inline-end: 6px;
+	color: var( --bulw-ink-faint );
+	vertical-align: text-top;
+}
+
+.bulw-activity__icon--bad {
+	color: var( --bulw-bad );
+}
+
+.bulw-activity__who {
+	color: var( --bulw-ink-soft );
+	white-space: nowrap;
+}
+
+.bulw-activity__none {
+	color: var( --bulw-ink-faint );
+}
+
+.bulw-kv {
+	display: inline-flex;
+	align-items: stretch;
+	max-width: 100%;
+	margin: 2px 6px 2px 0;
+	border: 1px solid var( --bulw-border );
+	border-radius: 4px;
+	overflow: hidden;
+	font-size: 11px;
+	line-height: 1.8;
+}
+
+.bulw-kv__key {
+	padding: 0 6px;
+	background: var( --bulw-surface-soft );
+	color: var( --bulw-ink-faint );
+	white-space: nowrap;
+}
+
+.bulw-kv__value {
+	padding: 0 6px;
+	color: var( --bulw-ink );
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* --- Disclosure + danger zone -------------------------------------------- */
+
+.bulw-disclosure {
+	margin: 0 0 20px;
+	padding: 12px 0 0;
+	border-top: 1px solid var( --bulw-border-soft );
+	font-size: 13px;
+}
+
+.bulw-disclosure > summary {
+	cursor: pointer;
+	color: var( --bulw-ink-soft );
+	margin-bottom: 14px;
+}
+
+.bulw-disclosure .bulw-field:last-child {
+	margin-bottom: 0;
+}
+
+.bulw-danger {
+	padding: 14px 16px;
+	border: 1px solid var( --bulw-border );
+	border-radius: 6px;
+	background: var( --bulw-surface-soft );
+}
+
+.bulw-danger__text {
+	margin: 0 0 10px;
+	color: var( --bulw-ink-soft );
+	font-size: 12px;
+	line-height: 1.7;
+}
+
+.bulw-danger form {
+	margin: 0;
+}
+
+/* --- Provider card ------------------------------------------------------- */
+
+.bulw-provider__logo {
+	margin: 0 0 10px;
+}
+
+.bulw-provider__logo img {
+	max-height: 44px;
+	max-width: 100%;
+	height: auto;
+}
+
+.bulw-provider__name {
+	margin: 0;
+	font-size: 15px;
+	font-weight: 600;
+	color: var( --bulw-ink );
+}
+
+.bulw-provider__contact {
+	margin: 4px 0 0;
+	font-size: 13px;
+}
+
+/* --- Environment list ---------------------------------------------------- */
+
+.bulw-env {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+	font-size: 13px;
+}
+
+.bulw-env__row {
+	display: grid;
+	grid-template-columns: minmax( 0, 1fr ) auto;
+	gap: 2px 12px;
+	padding: 10px 24px;
+	border-bottom: 1px solid var( --bulw-border-soft );
+}
+
+.bulw-env__row:last-child {
+	border-bottom: 0;
+}
+
+.bulw-env__label {
+	color: var( --bulw-ink-soft );
+}
+
+.bulw-env__value {
+	text-align: end;
+	font-weight: 600;
+	color: var( --bulw-ink );
+	overflow-wrap: anywhere;
+}
+
+.bulw-env__note {
+	grid-column: 1 / -1;
+	margin-top: 2px;
+	font-size: 12px;
+	line-height: 1.6;
+	color: var( --bulw-ink-soft );
+}
+
+.bulw-env__row--ok .bulw-env__value {
+	color: var( --bulw-ok );
+}
+
+.bulw-env__row--warn .bulw-env__value {
+	color: var( --bulw-warn );
+}
+
+.bulw-env__row--bad .bulw-env__value {
+	color: var( --bulw-bad );
+}

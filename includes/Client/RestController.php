@@ -1,0 +1,571 @@
+<?php
+/**
+ * Registers the client REST surface under `jgm/v1`. Every route is guarded by
+ * Auth::authorize (HMAC-signed hub requests only).
+ *
+ *   GET  /info      lightweight identity + version, used for pairing checks
+ *   GET  /health    full health snapshot
+ *   GET  /security  security findings
+ *   POST /update    run core/plugin/theme updates
+ *   POST /branding  receive the provider's support details pushed by the hub
+ *   POST /backup    schedule a backup and upload it to the hub
+ *   GET  /backup    the current (or last) backup's status/progress
+ *   POST /restore   schedule restoring a hub-hosted backup onto this site
+ *   POST /scan      schedule a malware scan and report the result to the hub
+ *   GET  /scan      the last completed malware scan result
+ *   POST /file      the current contents of one file the last scan flagged
+ *
+ * @package JGMaintenance
+ */
+
+namespace JGMaintenance\Client;
+
+use JGMaintenance\Backup\Backup_Manager;
+use JGMaintenance\Backup\Backup_Status;
+use JGMaintenance\Restore\Restore_Manager;
+use JGMaintenance\Scan\File_Reader;
+use JGMaintenance\Scan\Scan_Manager;
+use JGMaintenance\Scan\Scan_Store;
+use JGMaintenance\Support\Settings_Store;
+use WP_REST_Request;
+use WP_REST_Response;
+use WP_REST_Server;
+
+defined( 'ABSPATH' ) || exit;
+
+/**
+ * Registers and serves the signed `jgm/v1` REST routes.
+ */
+class RestController {
+
+	/**
+	 * Request authenticator shared by every route.
+	 *
+	 * @var Auth
+	 */
+	private $auth;
+
+	/**
+	 * Constructor.
+	 */
+	public function __construct() {
+		$this->auth = new Auth();
+	}
+
+	/**
+	 * Hook route registration onto rest_api_init.
+	 */
+	public function init() {
+		add_action( 'rest_api_init', array( $this, 'register_routes' ) );
+	}
+
+	/**
+	 * Register all client routes under the jgm/v1 namespace.
+	 */
+	public function register_routes() {
+		$guard = array( $this->auth, 'authorize' );
+
+		register_rest_route(
+			BULW_REST_NAMESPACE,
+			'/info',
+			array(
+				'methods'             => WP_REST_Server::READABLE,
+				'callback'            => array( $this, 'info' ),
+				'permission_callback' => $guard,
+			)
+		);
+
+		register_rest_route(
+			BULW_REST_NAMESPACE,
+			'/health',
+			array(
+				'methods'             => WP_REST_Server::READABLE,
+				'callback'            => array( $this, 'health' ),
+				'permission_callback' => $guard,
+			)
+		);
+
+		register_rest_route(
+			BULW_REST_NAMESPACE,
+			'/security',
+			array(
+				'methods'             => WP_REST_Server::READABLE,
+				'callback'            => array( $this, 'security' ),
+				'permission_callback' => $guard,
+			)
+		);
+
+		register_rest_route(
+			BULW_REST_NAMESPACE,
+			'/update',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'callback'            => array( $this, 'update' ),
+				'permission_callback' => $guard,
+				'args'                => array(
+					'type'  => array(
+						'required'          => true,
+						'type'              => 'string',
+						'enum'              => array( 'core', 'plugin', 'theme' ),
+						'sanitize_callback' => 'sanitize_key',
+					),
+					'items' => array(
+						'required'    => false,
+						'type'        => 'array',
+						'description' => __( 'Plugin files or theme stylesheets to update. Ignored for core.', 'bulwarden' ),
+					),
+				),
+			)
+		);
+
+		register_rest_route(
+			BULW_REST_NAMESPACE,
+			'/branding',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'callback'            => array( $this, 'branding' ),
+				'permission_callback' => $guard,
+			)
+		);
+
+		register_rest_route(
+			BULW_REST_NAMESPACE,
+			'/backup',
+			array(
+				array(
+					'methods'             => WP_REST_Server::CREATABLE,
+					'callback'            => array( $this, 'backup' ),
+					'permission_callback' => $guard,
+					'args'                => array(
+						'upload_url'   => array(
+							'required'          => true,
+							'type'              => 'string',
+							'sanitize_callback' => 'esc_url_raw',
+						),
+						'upload_token' => array(
+							'required'          => true,
+							'type'              => 'string',
+							'sanitize_callback' => 'sanitize_text_field',
+						),
+						'backup_id'    => array(
+							'required'          => false,
+							'type'              => 'integer',
+							'sanitize_callback' => 'absint',
+						),
+					),
+				),
+				array(
+					'methods'             => WP_REST_Server::READABLE,
+					'callback'            => array( $this, 'backup_status' ),
+					'permission_callback' => $guard,
+				),
+			)
+		);
+
+		register_rest_route(
+			BULW_REST_NAMESPACE,
+			'/scan',
+			array(
+				array(
+					'methods'             => WP_REST_Server::CREATABLE,
+					'callback'            => array( $this, 'scan' ),
+					'permission_callback' => $guard,
+					'args'                => array(
+						'result_url'   => array(
+							'required'          => true,
+							'type'              => 'string',
+							'sanitize_callback' => 'esc_url_raw',
+						),
+						'result_token' => array(
+							'required'          => true,
+							'type'              => 'string',
+							'sanitize_callback' => 'sanitize_text_field',
+						),
+						'scan_id'      => array(
+							'required'          => false,
+							'type'              => 'integer',
+							'sanitize_callback' => 'absint',
+						),
+					),
+				),
+				array(
+					'methods'             => WP_REST_Server::READABLE,
+					'callback'            => array( $this, 'scan_result' ),
+					'permission_callback' => $guard,
+				),
+			)
+		);
+
+		// POST, not GET, for one reason: the signature covers
+		// `METHOD\nROUTE\nTIMESTAMP\nNONCE\nBODY` and *not* the query string, so a
+		// `?path=` would be the only parameter in this API that travels outside
+		// the HMAC. Putting it in the body keeps every parameter signed.
+		register_rest_route(
+			BULW_REST_NAMESPACE,
+			'/file',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'callback'            => array( $this, 'scan_file' ),
+				'permission_callback' => $guard,
+				'args'                => array(
+					'path' => array(
+						'required' => true,
+						'type'     => 'string',
+						// Deliberately not sanitize_text_field(): that strips
+						// characters a real filename may contain, and quietly
+						// altering the path would turn "give me this file" into
+						// "give me some other file". File_Reader::normalize()
+						// validates it instead, and refuses anything it would
+						// have had to change.
+					),
+				),
+			)
+		);
+
+		register_rest_route(
+			BULW_REST_NAMESPACE,
+			'/cron',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'callback'            => array( $this, 'cron' ),
+				'permission_callback' => $guard,
+			)
+		);
+
+		// The hub asks for one specific, named repair rather than "fix yourself":
+		// each action here is something WordPress itself would have done, and
+		// naming it keeps the decision of *what* to do on the hub, where the
+		// operator and the audit trail are. See Repair_Manager.
+		register_rest_route(
+			BULW_REST_NAMESPACE,
+			'/repair',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'callback'            => array( $this, 'repair' ),
+				'permission_callback' => $guard,
+				'args'                => array(
+					'action' => array(
+						'required'          => true,
+						'type'              => 'string',
+						'enum'              => array( 'db_upgrade', 'clear_maintenance' ),
+						'sanitize_callback' => 'sanitize_key',
+					),
+				),
+			)
+		);
+
+		register_rest_route(
+			BULW_REST_NAMESPACE,
+			'/restore',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'callback'            => array( $this, 'restore' ),
+				'permission_callback' => $guard,
+				'args'                => array(
+					'download_url'   => array(
+						'required'          => true,
+						'type'              => 'string',
+						'sanitize_callback' => 'esc_url_raw',
+					),
+					'download_token' => array(
+						'required'          => true,
+						'type'              => 'string',
+						'sanitize_callback' => 'sanitize_text_field',
+					),
+					'result_url'     => array(
+						'required'          => true,
+						'type'              => 'string',
+						'sanitize_callback' => 'esc_url_raw',
+					),
+					'restore_id'     => array(
+						'required'          => false,
+						'type'              => 'integer',
+						'sanitize_callback' => 'absint',
+					),
+					'rewrite_urls'   => array(
+						'required'          => false,
+						'type'              => 'boolean',
+						'default'           => true,
+						'sanitize_callback' => 'rest_sanitize_boolean',
+					),
+					// Absent means 'full', which is what every build before
+					// 1.13.0 did unconditionally.
+					'scope'          => array(
+						'required'          => false,
+						'type'              => 'string',
+						'enum'              => array( 'full', 'database' ),
+						'default'           => 'full',
+						'sanitize_callback' => 'sanitize_key',
+					),
+				),
+			)
+		);
+	}
+
+	/**
+	 * GET /info — lightweight identity and version payload.
+	 *
+	 * @return WP_REST_Response
+	 */
+	public function info() {
+		return new WP_REST_Response(
+			array(
+				'name'        => get_bloginfo( 'name' ),
+				'url'         => home_url(),
+				'jgm_version' => BULW_VERSION,
+				'wp_version'  => get_bloginfo( 'version' ),
+				'php_version' => PHP_VERSION,
+			)
+		);
+	}
+
+	/**
+	 * GET /health — full health snapshot.
+	 *
+	 * @return WP_REST_Response
+	 */
+	public function health() {
+		return new WP_REST_Response( ( new Health_Collector() )->collect() );
+	}
+
+	/**
+	 * GET /security — security posture findings.
+	 *
+	 * @return WP_REST_Response
+	 */
+	public function security() {
+		return new WP_REST_Response( ( new Security_Scanner() )->scan() );
+	}
+
+	/**
+	 * POST /update — run core/plugin/theme updates.
+	 *
+	 * @param WP_REST_Request $request Incoming request.
+	 * @return WP_REST_Response
+	 */
+	public function update( WP_REST_Request $request ) {
+		$result = ( new Update_Manager() )->run(
+			$request->get_param( 'type' ),
+			(array) $request->get_param( 'items' )
+		);
+		return new WP_REST_Response( $result );
+	}
+
+	/**
+	 * POST /branding — store the provider support details pushed by the hub.
+	 *
+	 * The body is the branding object itself; the plugin reads agency_name,
+	 * logo_url, support_email and primary_color from it (the hub also sends
+	 * product_name and hide_from_non_admin, which this plugin ignores). It is
+	 * sanitized and cached locally; nothing is fetched from the hub.
+	 *
+	 * @param WP_REST_Request $request Incoming request.
+	 * @return WP_REST_Response
+	 */
+	public function branding( WP_REST_Request $request ) {
+		$params = $request->get_json_params();
+		if ( ! is_array( $params ) ) {
+			$params = (array) $request->get_params();
+		}
+		// The hub includes its own base URL alongside the branding so the plugin
+		// can start its own backups later. Persist it (not part of branding).
+		if ( ! empty( $params['hub_url'] ) ) {
+			$hub_url = esc_url_raw( $params['hub_url'] );
+			if ( '' !== $hub_url && Settings_Store::get( 'client.hub_url' ) !== $hub_url ) {
+				Settings_Store::save( array( 'client' => array( 'hub_url' => $hub_url ) ) );
+			}
+		}
+		$stored = Hub_Branding::store( $params );
+		return new WP_REST_Response(
+			array(
+				'stored'   => true,
+				'branding' => $stored,
+			)
+		);
+	}
+
+	/**
+	 * POST /backup — schedule a background backup and acknowledge immediately.
+	 *
+	 * The actual work (dump + archive + encrypt + upload) runs in a wp-cron
+	 * single event because it can take far longer than this request. The hub is
+	 * notified later via the upload endpoint (success) or the failed endpoint.
+	 *
+	 * @param WP_REST_Request $request Incoming request.
+	 * @return WP_REST_Response
+	 */
+	public function backup( WP_REST_Request $request ) {
+		$scheduled = Backup_Manager::schedule(
+			$request->get_param( 'upload_url' ),
+			$request->get_param( 'upload_token' ),
+			(int) $request->get_param( 'backup_id' )
+		);
+		if ( ! $scheduled ) {
+			return new WP_REST_Response(
+				array(
+					'accepted' => false,
+					'error'    => 'A backup is already running on this site.',
+				),
+				409
+			);
+		}
+		\JGMaintenance\Support\Audit_Log::record(
+			\JGMaintenance\Support\Audit_Log::BACKUP_TRIGGERED,
+			array( 'source' => 'hub' )
+		);
+		return new WP_REST_Response( array( 'accepted' => true ), 202 );
+	}
+
+	/**
+	 * GET /backup — the current (or most recently finished) backup's status.
+	 *
+	 * Lets the hub show live progress (step, size, transfer speed) and
+	 * reconcile a run whose final callback (upload success/failure report)
+	 * never arrived, instead of a row sitting in "running" forever.
+	 *
+	 * @return WP_REST_Response
+	 */
+	public function backup_status() {
+		$status = Backup_Status::get_public();
+		if ( null === $status ) {
+			return new WP_REST_Response( array( 'active' => false ), 200 );
+		}
+		return new WP_REST_Response( array_merge( array( 'active' => Backup_Status::is_running() ), $status ) );
+	}
+
+	/**
+	 * POST /scan — schedule a background malware scan and acknowledge at once.
+	 *
+	 * Like /backup and /restore the work far outlasts this request, so it runs on
+	 * wp-cron. Unlike them it also spans *several* cron ticks (a full-site file
+	 * walk), so the site reports back to `result_url` only once the whole scan
+	 * has finished — a partial scan is never reported as a clean one.
+	 *
+	 * @param WP_REST_Request $request Incoming request.
+	 * @return WP_REST_Response
+	 */
+	public function scan( WP_REST_Request $request ) {
+		Scan_Manager::schedule(
+			$request->get_param( 'result_url' ),
+			$request->get_param( 'result_token' ),
+			(int) $request->get_param( 'scan_id' )
+		);
+		\JGMaintenance\Support\Audit_Log::record(
+			\JGMaintenance\Support\Audit_Log::SCAN_TRIGGERED,
+			array( 'source' => 'hub' )
+		);
+		return new WP_REST_Response( array( 'accepted' => true ), 202 );
+	}
+
+	/**
+	 * GET /scan — the last completed scan result.
+	 *
+	 * Lets the hub reconcile a result whose callback was lost (the site posts to
+	 * `result_url` when a scan finishes, and that POST can fail), so a scan row
+	 * doesn't sit in "running" forever just because one request didn't land.
+	 *
+	 * @return WP_REST_Response
+	 */
+	public function scan_result() {
+		$result = Scan_Store::get_result();
+		if ( null === $result ) {
+			return new WP_REST_Response( array( 'scanned' => false ), 200 );
+		}
+		return new WP_REST_Response( array_merge( array( 'scanned' => true ), $result ) );
+	}
+
+	/**
+	 * POST /file — the current contents of one file the last scan flagged.
+	 *
+	 * The hub pairs this with the published original named by the finding's
+	 * `reference` to render a diff, so an operator looking at "this file no
+	 * longer matches its release" can see *what* changed rather than only that
+	 * something did. Readable paths are limited to the last scan's findings —
+	 * see `File_Reader`.
+	 *
+	 * @param WP_REST_Request $request Incoming request.
+	 * @return WP_REST_Response|\WP_Error
+	 */
+	public function scan_file( WP_REST_Request $request ) {
+		$result = File_Reader::read( (string) $request->get_param( 'path' ) );
+		if ( is_wp_error( $result ) ) {
+			return $result;
+		}
+		return new WP_REST_Response( $result );
+	}
+
+	/**
+	 * POST /cron — run WordPress' due cron events now and report the outcome.
+	 *
+	 * Unlike /backup or /scan this runs synchronously (bounded by a time budget)
+	 * and returns the result in the response, so the hub gets the outcome without
+	 * a callback. It lets the hub own scheduling on sites that disable WP's own
+	 * visitor-traffic pseudo-cron (`DISABLE_WP_CRON`).
+	 *
+	 * @return WP_REST_Response
+	 */
+	public function cron() {
+		$result = ( new Cron_Runner() )->run( 20 );
+		\JGMaintenance\Support\Audit_Log::record(
+			\JGMaintenance\Support\Audit_Log::CRON_RAN,
+			array(
+				'ran'    => $result['ran'],
+				'failed' => $result['failed'],
+				'source' => 'hub',
+			)
+		);
+		return new WP_REST_Response( $result );
+	}
+
+	/**
+	 * POST /repair — finish an update that changed this site but never completed.
+	 *
+	 * Synchronous, unlike /backup and /restore: both supported repairs are short
+	 * (a schema upgrade and a file deletion), and the hub wants the outcome in
+	 * the response rather than a callback, because the whole point is to answer
+	 * "is it fixed?" for the operator who pressed the button.
+	 *
+	 * @param WP_REST_Request $request Incoming request.
+	 * @return WP_REST_Response
+	 */
+	public function repair( WP_REST_Request $request ) {
+		$result = ( new Repair_Manager() )->run( (string) $request->get_param( 'action' ) );
+		// Always 200: the body carries `ok`, and a non-2xx here would be
+		// indistinguishable to the hub from the site being unreachable.
+		return new WP_REST_Response( $result );
+	}
+
+	/**
+	 * POST /restore — schedule restoring a hub-hosted backup onto this site.
+	 *
+	 * The actual work (download + decrypt + import) runs in a wp-cron single
+	 * event, same as /backup. Decryption uses the passphrase already configured
+	 * locally in this plugin's settings — it never travels in this request, so
+	 * this only succeeds for a backup whose passphrase matches the one
+	 * currently configured here (normally the site's own, but the hub also
+	 * lets an agency attach a backup made elsewhere to this site). `rewrite_urls`
+	 * is the hub's per-restore choice of whether to search/replace the
+	 * backup's embedded URL for this site's current one.
+	 *
+	 * @param WP_REST_Request $request Incoming request.
+	 * @return WP_REST_Response
+	 */
+	public function restore( WP_REST_Request $request ) {
+		Restore_Manager::schedule(
+			$request->get_param( 'download_url' ),
+			$request->get_param( 'download_token' ),
+			$request->get_param( 'result_url' ),
+			(int) $request->get_param( 'restore_id' ),
+			(bool) $request->get_param( 'rewrite_urls' ),
+			(string) $request->get_param( 'scope' )
+		);
+		\JGMaintenance\Support\Audit_Log::record(
+			\JGMaintenance\Support\Audit_Log::RESTORE_TRIGGERED,
+			array(
+				'source' => 'hub',
+				'scope'  => Restore_Manager::normalize_scope( $request->get_param( 'scope' ) ),
+			)
+		);
+		return new WP_REST_Response( array( 'accepted' => true ), 202 );
+	}
+}
