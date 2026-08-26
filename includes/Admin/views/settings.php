@@ -882,6 +882,19 @@ $severity_labels = array(
 								<a href="<?php echo esc_attr( 'mailto:' . sanitize_email( $support_email ) ); ?>"><?php echo esc_html( $support_email ); ?></a>
 							</p>
 						<?php endif; ?>
+						<?php
+						/*
+						 * Said here because it is otherwise unexplainable from the
+						 * site: an administrator whose dashboard support card has
+						 * vanished has nowhere else to learn that their provider
+						 * switched it off, and would reasonably report it as a bug.
+						 */
+						if ( ! \JGMaintenance\Admin\Support_Card::card_enabled() ) :
+							?>
+							<p class="bulw-provider__contact">
+								<?php esc_html_e( 'Your provider has turned off the Support widget on this site’s dashboard.', 'bulwarden' ); ?>
+							</p>
+						<?php endif; ?>
 					</div>
 				</section>
 			<?php endif; ?>

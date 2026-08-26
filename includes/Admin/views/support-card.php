@@ -1,9 +1,16 @@
 <?php
 /**
- * Dashboard support card. Expects $branding (Hub_Branding::get() shape).
+ * Dashboard support card. Expects $branding (Hub_Branding::get() shape) plus
+ * the "Request help" button's state from Support_Card::render().
  *
  * @package JGMaintenance
- * @var array $branding
+ * @var array  $branding
+ * @var bool   $help_available Whether the "Request help" button should show at
+ *                            all: the site is connected to a hub AND the agency
+ *                            has not switched the button off.
+ * @var bool   $show_contact   Whether the agency wants the mailto: button.
+ * @var int    $help_cooldown  Seconds until another request may be sent.
+ * @var string $help_action    admin-post action name for the request form.
  */
 
 defined( 'ABSPATH' ) || exit;
@@ -14,6 +21,12 @@ $agency_name   = isset( $branding['agency_name'] ) ? trim( (string) $branding['a
 $support_email = isset( $branding['support_email'] ) ? trim( (string) $branding['support_email'] ) : '';
 $logo_url      = isset( $branding['logo_url'] ) ? $branding['logo_url'] : '';
 $provider      = $agency_name ? $agency_name : \JGMaintenance\Admin\Settings::PRODUCT_NAME;
+
+// The mailto: button needs an address to point at *and* the agency's blessing.
+// The address itself is still shown as text below either way — the card's first
+// job is saying who maintains the site, which is true regardless of which
+// buttons the agency wants on it.
+$contact_button = $support_email && ! empty( $show_contact );
 ?>
 <div class="bulw-support-card">
 	<?php if ( $logo_url ) : ?>
@@ -34,17 +47,73 @@ $provider      = $agency_name ? $agency_name : \JGMaintenance\Admin\Settings::PR
 		?>
 	</p>
 
-	<?php if ( $support_email ) : ?>
+	<?php if ( $contact_button || $help_available ) : ?>
 		<p class="bulw-support-actions">
-			<a class="button button-primary" href="<?php echo esc_attr( 'mailto:' . sanitize_email( $support_email ) ); ?>">
-				<?php esc_html_e( 'Contact support', 'bulwarden' ); ?>
-			</a>
+			<?php if ( $contact_button ) : ?>
+				<a class="button button-primary" href="<?php echo esc_attr( 'mailto:' . sanitize_email( $support_email ) ); ?>">
+					<?php esc_html_e( 'Contact support', 'bulwarden' ); ?>
+				</a>
+			<?php endif; ?>
+
+			<?php
+			/*
+			 * "Request help" next to "Contact support", not instead of it. The
+			 * mailto: link opens the site owner's own mail client and reaches
+			 * one person; this button reaches the agency's whole team through
+			 * the hub, already attached to this site. Which one is right
+			 * depends on whether they have something to write, so both are here.
+			 *
+			 * Hidden entirely when the site has no hub — a button whose only
+			 * possible outcome is an error teaches people the plugin is broken —
+			 * and when the agency has switched it off in their own settings.
+			 */
+			?>
+			<?php if ( $help_available ) : ?>
+				<form class="bulw-help-form" method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
+					<?php wp_nonce_field( $help_action ); ?>
+					<input type="hidden" name="action" value="<?php echo esc_attr( $help_action ); ?>" />
+					<label class="screen-reader-text" for="bulw-help-message">
+						<?php esc_html_e( 'What do you need help with? (optional)', 'bulwarden' ); ?>
+					</label>
+					<textarea
+						id="bulw-help-message"
+						name="bulw_help_message"
+						class="bulw-help-message"
+						rows="2"
+						maxlength="2000"
+						placeholder="<?php esc_attr_e( 'Optional: what is going wrong?', 'bulwarden' ); ?>"></textarea>
+					<button type="submit" class="button bulw-request-help"<?php echo $help_cooldown ? ' disabled="disabled"' : ''; ?>>
+						<?php esc_html_e( 'Request help', 'bulwarden' ); ?>
+					</button>
+					<?php if ( $help_cooldown ) : ?>
+						<span class="bulw-support-detail">
+							<?php
+							echo esc_html(
+								sprintf(
+									/* translators: %d: number of minutes. */
+									_n(
+										'A request was just sent — you can send another in %d minute.',
+										'A request was just sent — you can send another in %d minutes.',
+										(int) ceil( $help_cooldown / 60 ),
+										'bulwarden'
+									),
+									(int) ceil( $help_cooldown / 60 )
+								)
+							);
+							?>
+						</span>
+					<?php endif; ?>
+				</form>
+			<?php endif; ?>
 		</p>
+	<?php endif; ?>
+
+	<?php if ( $support_email ) : ?>
 		<p class="bulw-support-detail">
 			<?php esc_html_e( 'Email:', 'bulwarden' ); ?>
 			<a href="<?php echo esc_attr( 'mailto:' . sanitize_email( $support_email ) ); ?>"><?php echo esc_html( $support_email ); ?></a>
 		</p>
-	<?php else : ?>
+	<?php elseif ( ! $help_available ) : ?>
 		<p class="bulw-support-detail">
 			<?php esc_html_e( 'Support contact details have not been set up yet. Check back soon.', 'bulwarden' ); ?>
 		</p>

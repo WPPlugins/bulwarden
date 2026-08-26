@@ -157,9 +157,53 @@ class Url_Rewriter {
 		}
 
 		if ( is_string( $data ) ) {
-			return str_replace( $from, $to, $data );
+			list( $search, $replace ) = self::needles( $from, $to );
+			return str_replace( $search, $replace, $data );
 		}
 
 		return $data;
+	}
+
+	/**
+	 * The needle/replacement pair for one rewrite: the URL as written, plus its
+	 * JSON-escaped form.
+	 *
+	 * A page builder (Elementor, Divi, anything that keeps a layout as JSON)
+	 * stores that layout as a JSON *string* in post meta, and `wp_json_encode()`
+	 * escapes every forward slash — so the URL sitting in there reads
+	 * `https:\/\/old.example`, and a search for `https://old.example` walks
+	 * straight past it. Rewriting one form and not the other is worse than not
+	 * rewriting at all: the pages a visitor sees still point at the domain the
+	 * site was copied from, while every number in the restore report says the
+	 * rewrite succeeded.
+	 *
+	 * Both forms go into one `str_replace()` call, which applies the needles in
+	 * order. They cannot collide: an escaped occurrence contains no unescaped
+	 * `//` for the first pass to match, and the first pass writes unescaped
+	 * slashes the second cannot match. A URL with no slash in it has only one
+	 * form, and *not* appending a second identical needle is what stops a
+	 * replacement containing its own search string (`old.example` →
+	 * `old.example.test`) from being rewritten twice.
+	 *
+	 * The two lists are built together and returned together because
+	 * `str_replace()` treats a needle with no matching replacement as a
+	 * replacement with the empty string — so a search list that can outgrow
+	 * its replacement list is a way to silently delete a site's content.
+	 *
+	 * @param string $from Search string.
+	 * @param string $to   Replacement.
+	 * @return array{0:array<int,string>,1:array<int,string>} Needles and their replacements.
+	 */
+	private static function needles( $from, $to ) {
+		$search  = array( $from );
+		$replace = array( $to );
+
+		$escaped = str_replace( '/', '\\/', $from );
+		if ( $escaped !== $from ) {
+			$search[]  = $escaped;
+			$replace[] = str_replace( '/', '\\/', $to );
+		}
+
+		return array( $search, $replace );
 	}
 }

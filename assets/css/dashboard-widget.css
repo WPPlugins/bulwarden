@@ -32,3 +32,27 @@
 	color: #50575e;
 	margin-bottom: 0;
 }
+
+/* "Request help" sits beside "Contact support" — a row on a wide widget, a
+   stack on a narrow one, which is what a dashboard column usually is. */
+.bulw-support-actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-start;
+	gap: 8px;
+}
+
+.bulw-help-form {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 6px;
+	flex: 1 1 220px;
+	min-width: 0;
+}
+
+.bulw-help-message {
+	width: 100%;
+	min-height: 3.2em;
+	resize: vertical;
+}

@@ -4,7 +4,7 @@ Tags: maintenance, site health, security, updates, management
 Requires at least: 6.0
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.13.7
+Stable tag: 1.14.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -235,6 +235,11 @@ PHP 7.4 or newer and WordPress 6.0 or newer. Backups additionally need the
 
 == Upgrade Notice ==
 
+= 1.14.0 =
+Adds a "Request help" button to the dashboard support card, and lets your hub
+find and clear the files old backups, restores and migrations left behind.
+Nothing you had set up changes; no action needed.
+
 = 1.13.7 =
 Identical to 1.13.5 and 1.13.6 in behaviour. Nothing on your site changes.
 
@@ -278,6 +283,12 @@ re-pair the site with your hub after updating, and re-enter the backup
 passphrase. Existing backups still need the old passphrase to decrypt.
 
 == Changelog ==
+
+= 1.14.0 =
+* Add: a **Request help** button on the dashboard support card, next to Contact support. It asks for confirmation, then tells everyone on your provider's team &mdash; through the hub, already attached to this site &mdash; that this site needs attention, with an optional note. The mailto: link reaches one person's inbox and arrives without saying which site it is about; this reaches the whole team and does. Hidden on a site that is not connected to a hub.
+* Add: a **leftover-file check**. The hub can now ask this site for the artifacts an interrupted backup, a finished restore or a migration plugin left behind &mdash; a `wp-config.php.bak` the web server hands out as plain text, a `database.sql` in the web root, a Duplicator `installer.php`, another backup plugin's local archive folder, an unfinished working folder holding an unencrypted copy of the site &mdash; and delete the ones you pick. Only paths this site itself reported are ever deletable, and WordPress' own files never are.
+* Add: `POST /jgm/v1/residue` for the above, and `POST /api/support/request` in the reverse direction for the help button. Both are additive: an older hub never calls either.
+* Add: your provider can now switch off either button on the support card, or the card itself, from their hub. Turning off **Request help** closes the route as well as hiding the button, so nothing can be submitted through it. A hub too old to have an opinion leaves all three showing, exactly as before &mdash; the card is only ever removed because somebody chose to remove it. When it is, the Bulwarden screen says so, so the setting does not read as a bug.
 
 = 1.13.7 =
 * No change to the plugin. Like 1.13.6 it exists for the release itself: publishing to the plugin directory failed on the very first attempt, in the step that tells the directory which files a version has dropped &mdash; there was no previous version for this one to have dropped any, and the step could not cope with having nothing to do.

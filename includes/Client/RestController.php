@@ -14,6 +14,7 @@
  *   POST /scan      schedule a malware scan and report the result to the hub
  *   GET  /scan      the last completed malware scan result
  *   POST /file      the current contents of one file the last scan flagged
+ *   POST /residue   list, or delete, the leftovers of old backups and restores
  *
  * @package JGMaintenance
  */
@@ -26,6 +27,7 @@ use JGMaintenance\Restore\Restore_Manager;
 use JGMaintenance\Scan\File_Reader;
 use JGMaintenance\Scan\Scan_Manager;
 use JGMaintenance\Scan\Scan_Store;
+use JGMaintenance\Support\Residue_Scanner;
 use JGMaintenance\Support\Settings_Store;
 use WP_REST_Request;
 use WP_REST_Response;
@@ -229,6 +231,41 @@ class RestController {
 				'methods'             => WP_REST_Server::CREATABLE,
 				'callback'            => array( $this, 'cron' ),
 				'permission_callback' => $guard,
+			)
+		);
+
+		// POST for both actions, for the same reason `/file` is a POST: the
+		// signature covers the body and not the query string, and a `paths[]`
+		// list that travels outside the HMAC on a route that *deletes things* is
+		// not a trade worth making. A bare `scan` has no parameters at all, so
+		// it could have been a GET — but splitting one small contract across two
+		// methods only invites the delete half to be called with the read half's
+		// assumptions.
+		register_rest_route(
+			BULW_REST_NAMESPACE,
+			'/residue',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'callback'            => array( $this, 'residue' ),
+				'permission_callback' => $guard,
+				'args'                => array(
+					'action' => array(
+						'required'          => false,
+						'type'              => 'string',
+						'enum'              => array( 'scan', 'clean' ),
+						'default'           => 'scan',
+						'sanitize_callback' => 'sanitize_key',
+					),
+					'paths'  => array(
+						'required'    => false,
+						'type'        => 'array',
+						'description' => __( 'For action=clean: the paths to delete. Only paths the last scan reported are accepted.', 'bulwarden' ),
+						// Deliberately not sanitized here, exactly as on /file:
+						// quietly altering a path would turn "delete this" into
+						// "delete something else". Residue_Scanner refuses
+						// anything it would have had to change.
+					),
+				),
 			)
 		);
 
@@ -515,6 +552,28 @@ class RestController {
 			)
 		);
 		return new WP_REST_Response( $result );
+	}
+
+	/**
+	 * POST /residue — list, or delete, the leftovers of old backups and restores.
+	 *
+	 * Synchronous like `/repair` and for the same reason: both actions are a
+	 * handful of directory reads, and the hub wants the answer in the response
+	 * rather than through a callback — the operator is looking at the page.
+	 *
+	 * `clean` deletes only what the site's own last scan reported, so a hub that
+	 * asks for a path this site never offered gets it back in `refused` with no
+	 * filesystem access attempted. See `Residue_Scanner`.
+	 *
+	 * @param WP_REST_Request $request Incoming request.
+	 * @return WP_REST_Response
+	 */
+	public function residue( WP_REST_Request $request ) {
+		if ( 'clean' === $request->get_param( 'action' ) ) {
+			$paths = $request->get_param( 'paths' );
+			return new WP_REST_Response( Residue_Scanner::clean( is_array( $paths ) ? $paths : array() ) );
+		}
+		return new WP_REST_Response( Residue_Scanner::scan() );
 	}
 
 	/**

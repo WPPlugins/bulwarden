@@ -39,6 +39,9 @@ class Audit_Log {
 	const CRON_RAN                = 'cron.ran';
 	const REPAIR_SUCCEEDED        = 'repair.succeeded';
 	const REPAIR_FAILED           = 'repair.failed';
+	const RESIDUE_CLEANED         = 'residue.cleaned';
+	const HELP_REQUESTED          = 'help.requested';
+	const HELP_REQUEST_FAILED     = 'help.request_failed';
 
 	/** Human-readable labels for the known actions. */
 	const LABELS = array(
@@ -58,6 +61,9 @@ class Audit_Log {
 		self::CRON_RAN                => 'Ran scheduled tasks (cron)',
 		self::REPAIR_SUCCEEDED        => 'Finished an interrupted update',
 		self::REPAIR_FAILED           => 'Could not finish an interrupted update',
+		self::RESIDUE_CLEANED         => 'Deleted leftover backup/restore files',
+		self::HELP_REQUESTED          => 'Requested help from the maintenance provider',
+		self::HELP_REQUEST_FAILED     => 'Could not send a help request',
 	);
 
 	/**

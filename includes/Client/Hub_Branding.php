@@ -29,14 +29,25 @@ class Hub_Branding {
 	 * the accent colour. The provider's own name, logo and support address
 	 * arrive once the site is paired and the hub pushes them.
 	 *
+	 * **The three switches default to `true`, and that direction is
+	 * load-bearing.** They arrive from a hub new enough to send them; a site
+	 * paired to an older hub, or one whose branding push has not landed yet,
+	 * gets no answer at all — and a missing answer must mean "carry on showing
+	 * what you show today", never "hide the support card". Defaulting the other
+	 * way would silently remove a working card from every site whose hub had
+	 * not been updated, and nothing on the site would say why.
+	 *
 	 * @return array
 	 */
 	public static function defaults() {
 		return array(
-			'agency_name'   => '',
-			'logo_url'      => '',
-			'support_email' => '',
-			'primary_color' => '#0f172a',
+			'agency_name'            => '',
+			'logo_url'               => '',
+			'support_email'          => '',
+			'primary_color'          => '#0f172a',
+			'support_card_enabled'   => true,
+			'contact_button_enabled' => true,
+			'help_button_enabled'    => true,
 		);
 	}
 
@@ -67,16 +78,45 @@ class Hub_Branding {
 		// its own row in the plugins list. Unknown input is dropped, so an
 		// older or newer hub payload is harmless either way.
 		$branding = array(
-			'agency_name'   => isset( $input['agency_name'] ) ? sanitize_text_field( $input['agency_name'] ) : $defaults['agency_name'],
-			'logo_url'      => isset( $input['logo_url'] ) ? esc_url_raw( $input['logo_url'] ) : $defaults['logo_url'],
-			'support_email' => isset( $input['support_email'] ) ? sanitize_email( $input['support_email'] ) : $defaults['support_email'],
-			'primary_color' => isset( $input['primary_color'] ) ? self::sanitize_color( $input['primary_color'] ) : $defaults['primary_color'],
+			'agency_name'            => isset( $input['agency_name'] ) ? sanitize_text_field( $input['agency_name'] ) : $defaults['agency_name'],
+			'logo_url'               => isset( $input['logo_url'] ) ? esc_url_raw( $input['logo_url'] ) : $defaults['logo_url'],
+			'support_email'          => isset( $input['support_email'] ) ? sanitize_email( $input['support_email'] ) : $defaults['support_email'],
+			'primary_color'          => isset( $input['primary_color'] ) ? self::sanitize_color( $input['primary_color'] ) : $defaults['primary_color'],
+			// Absent means "the hub has no opinion", which is the default: show
+			// it. See defaults() for why that direction is not arbitrary.
+			'support_card_enabled'   => self::sanitize_bool( $input, 'support_card_enabled' ),
+			'contact_button_enabled' => self::sanitize_bool( $input, 'contact_button_enabled' ),
+			'help_button_enabled'    => self::sanitize_bool( $input, 'help_button_enabled' ),
 		);
 
 		// No expiry: branding persists until the hub pushes a new value.
 		set_transient( self::TRANSIENT, $branding, 0 );
 
 		return $branding;
+	}
+
+	/**
+	 * One of the support-card switches, defaulting to on when the key is absent.
+	 *
+	 * A key the hub did not send is *not* the same as one it sent as false: the
+	 * first means "this hub is too old to have an opinion" and the second is a
+	 * decision somebody made. Only the second may hide anything, which is why
+	 * this checks `isset()` before interpreting the value at all.
+	 *
+	 * The value itself is read leniently (`rest_sanitize_boolean` handles the
+	 * JSON `true`, the string `"1"`, and everything in between) because the wire
+	 * format is JSON and the hub's own booleans have survived a round trip
+	 * through it.
+	 *
+	 * @param array  $input Raw branding payload.
+	 * @param string $key   Which switch.
+	 * @return bool
+	 */
+	private static function sanitize_bool( array $input, $key ) {
+		if ( ! isset( $input[ $key ] ) ) {
+			return true;
+		}
+		return (bool) rest_sanitize_boolean( $input[ $key ] );
 	}
 
 	/**
