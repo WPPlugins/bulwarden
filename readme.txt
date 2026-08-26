@@ -4,7 +4,7 @@ Tags: maintenance, site health, security, updates, management
 Requires at least: 6.0
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.14.0
+Stable tag: 1.15.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -235,6 +235,14 @@ PHP 7.4 or newer and WordPress 6.0 or newer. Backups additionally need the
 
 == Upgrade Notice ==
 
+= 1.15.0 =
+The malware scan now counts the plugins on disk itself instead of taking
+WordPress' word for what is installed, so a plugin that has hidden itself from
+the plugin list is reported &mdash; and checked against WordPress.org like every
+other one. Must-use plugins are now listed too: they run on every request and
+the admin gives you no way to switch one off, so the scan reports what is there.
+Nothing you had set up changes; no action needed.
+
 = 1.14.0 =
 Adds a "Request help" button to the dashboard support card, and lets your hub
 find and clear the files old backups, restores and migrations left behind.
@@ -283,6 +291,13 @@ re-pair the site with your hub after updating, and re-enter the backup
 passphrase. Existing backups still need the old passphrase to decrypt.
 
 == Changelog ==
+
+= 1.15.0 =
+* Add: the malware scan now counts the plugins in `wp-content/plugins` itself and compares that against the list WordPress reports. Malware that hides a plugin does it by answering the question before WordPress can &mdash; the Plugins screen, this plugin's inventory and, worst of all, its file checks then all agree the plugin is not installed, so not one of its files is ever hashed against the published original. A plugin on disk that the list leaves out, or an active plugin file that declares no plugin at all so nothing can list it, is now reported as a critical finding.
+* Change: a plugin found this way is checked against WordPress.org along with the ones WordPress named, rather than being skipped for not appearing on a list it had removed itself from.
+* Note: a discrepancy is only reported when WordPress itself, asked again with its cached answer thrown away, disagrees with the answer it first gave. A plugin this plugin reads a header for and WordPress does not is treated as this plugin being wrong, and is not reported.
+* Add: must-use plugins are now reported. WordPress runs every `.php` file in `wp-content/mu-plugins` on every single request &mdash; nothing has to activate it, and the admin offers no way to switch one off &mdash; so dropping a file there is the tidiest way to install a backdoor. The scan now lists what is in there, which nothing in this plugin has ever done, and flags two cases outright: a file WordPress runs but leaves off its own must-use list (WordPress hides `index.php` from that list purely for being under 30 bytes, and `&lt;?php include"x";` is eighteen), and a file named to stay out of a directory listing, which WordPress runs anyway.
+* Add: the scan also reports when the Plugins screen is not showing an administrator the whole truth &mdash; a plugin filtered out of the list, or a whole tab of it hidden. Both are ordinary WordPress features that white-label plugins and managed hosts use on purpose, so both are reported as information rather than as a problem, naming whatever is being concealed so you can decide which it is.
 
 = 1.14.0 =
 * Add: a **Request help** button on the dashboard support card, next to Contact support. It asks for confirmation, then tells everyone on your provider's team &mdash; through the hub, already attached to this site &mdash; that this site needs attention, with an optional note. The mailto: link reaches one person's inbox and arrives without saying which site it is about; this reaches the whole team and does. Hidden on a site that is not connected to a hub.

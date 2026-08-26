@@ -165,7 +165,14 @@ class Scan_Manager {
 
 		$verified_paths = array_fill_keys( $core['verified_paths'], true );
 
-		foreach ( self::installed_plugins() as $slug => $version ) {
+		// Count the plugins on disk before trusting the list WordPress reports.
+		// A plugin that has hidden itself from `get_plugins()` would otherwise
+		// not merely go unreported — it would go *unverified*, since the loop
+		// below only ever hashes the plugins that list names.
+		$census            = Plugin_Census::take();
+		$state['findings'] = array_merge( $state['findings'], $census['findings'] );
+
+		foreach ( self::installed_plugins( $census['plugins'] ) as $slug => $version ) {
 			$result             = Checksum_Verifier::verify_plugin( $slug, $version );
 			$state['findings']  = array_merge( $state['findings'], $result['findings'] );
 			$state['verified'] += (int) $result['verified'];
@@ -201,9 +208,15 @@ class Scan_Manager {
 	 * Installed plugins as slug => version, skipping single-file plugins (which
 	 * have no checksum manifest).
 	 *
+	 * Takes `get_plugins()` as the base and *adds* anything the disk census found
+	 * that it left out — additive only, so a census that reads a header more
+	 * strictly than core does can never shrink what gets verified. A plugin
+	 * missing from WordPress' own list is the one most worth hashing, not least.
+	 *
+	 * @param array $census `Plugin_Census` result: plugin file => { name, version }.
 	 * @return array
 	 */
-	private static function installed_plugins() {
+	private static function installed_plugins( array $census = array() ) {
 		require_once ABSPATH . 'wp-admin/includes/plugin.php';
 
 		$plugins = array();
@@ -217,6 +230,18 @@ class Scan_Manager {
 				$plugins[ $slug ] = $data['Version'];
 			}
 		}
+
+		foreach ( $census as $file => $header ) {
+			$parts = explode( '/', $file );
+			if ( count( $parts ) < 2 ) {
+				continue;
+			}
+			$slug = $parts[0];
+			if ( '' !== $slug && ! isset( $plugins[ $slug ] ) && '' !== $header['version'] ) {
+				$plugins[ $slug ] = $header['version'];
+			}
+		}
+
 		return $plugins;
 	}
 

@@ -8,6 +8,8 @@
 
 namespace JGMaintenance\Client;
 
+use JGMaintenance\Scan\Plugin_Census;
+
 defined( 'ABSPATH' ) || exit;
 
 /**
@@ -164,9 +166,24 @@ class Health_Collector {
 
 	/**
 	 * Full inventory of every installed plugin and theme with its version,
-	 * active status, and whether an update is available.
+	 * active status, and whether an update is available — plus the must-use
+	 * plugins, which have none of those things.
 	 *
-	 * @return array { plugins[], themes[] }
+	 * **`mu_plugins` is a list of files, not of plugins**, and the difference is
+	 * the point. WordPress runs every `.php` directly in `wp-content/mu-plugins`
+	 * on every request: nothing activates one, nothing can deactivate one, no
+	 * update is ever offered for one, and wordpress.org knows none of them. So
+	 * the entries carry `file`/`name`/`version`/`listed`/`size`/`modified` and
+	 * none of the `active`/`update_available`/`auto_update`/`from_wporg` keys
+	 * that would be a lie here. `Scan\Plugin_Census` owns the enumeration so the
+	 * scan's findings and this list can never describe different files.
+	 *
+	 * Additive: a hub too old to read the key ignores it. Note the reverse
+	 * matters more — a hub *must* distinguish an absent key (an agent too old to
+	 * have looked) from an empty list (a site with no must-use plugins), because
+	 * only the second means anything.
+	 *
+	 * @return array { plugins[], themes[], mu_plugins[] }
 	 */
 	private function inventory() {
 		require_once ABSPATH . 'wp-admin/includes/plugin.php';
@@ -233,8 +250,9 @@ class Health_Collector {
 		}
 
 		return array(
-			'plugins' => $plugins,
-			'themes'  => $themes,
+			'plugins'    => $plugins,
+			'themes'     => $themes,
+			'mu_plugins' => Plugin_Census::mu_plugins(),
 		);
 	}
 
