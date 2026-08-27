@@ -9,6 +9,9 @@
  *                            all: the site is connected to a hub AND the agency
  *                            has not switched the button off.
  * @var bool   $show_contact   Whether the agency wants the mailto: button.
+ *                            The phone number, where one is set, is always shown
+ *                            as text: it is a fact about who maintains the site,
+ *                            not a button the agency chose to offer.
  * @var int    $help_cooldown  Seconds until another request may be sent.
  * @var string $help_action    admin-post action name for the request form.
  */
@@ -19,6 +22,7 @@ defined( 'ABSPATH' ) || exit;
 
 $agency_name   = isset( $branding['agency_name'] ) ? trim( (string) $branding['agency_name'] ) : '';
 $support_email = isset( $branding['support_email'] ) ? trim( (string) $branding['support_email'] ) : '';
+$support_phone = isset( $branding['support_phone'] ) ? trim( (string) $branding['support_phone'] ) : '';
 $logo_url      = isset( $branding['logo_url'] ) ? $branding['logo_url'] : '';
 $provider      = $agency_name ? $agency_name : \JGMaintenance\Admin\Settings::PRODUCT_NAME;
 
@@ -113,7 +117,25 @@ $contact_button = $support_email && ! empty( $show_contact );
 			<?php esc_html_e( 'Email:', 'bulwarden' ); ?>
 			<a href="<?php echo esc_attr( 'mailto:' . sanitize_email( $support_email ) ); ?>"><?php echo esc_html( $support_email ); ?></a>
 		</p>
-	<?php elseif ( ! $help_available ) : ?>
+	<?php endif; ?>
+
+	<?php
+	/*
+	 * Shown only when the provider set one. A telephone line is the fastest
+	 * route to a person for the site owner who has just found something
+	 * broken, and it is the one contact detail that works when their mail
+	 * client does not. `tel:` because half the people reading a WordPress
+	 * dashboard are doing it on a phone.
+	 */
+	?>
+	<?php if ( $support_phone ) : ?>
+		<p class="bulw-support-detail">
+			<?php esc_html_e( 'Phone:', 'bulwarden' ); ?>
+			<a href="<?php echo esc_attr( 'tel:' . preg_replace( '/[^0-9+]/', '', $support_phone ) ); ?>"><?php echo esc_html( $support_phone ); ?></a>
+		</p>
+	<?php endif; ?>
+
+	<?php if ( ! $support_email && ! $support_phone && ! $help_available ) : ?>
 		<p class="bulw-support-detail">
 			<?php esc_html_e( 'Support contact details have not been set up yet. Check back soon.', 'bulwarden' ); ?>
 		</p>

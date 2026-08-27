@@ -29,6 +29,13 @@ class Hub_Branding {
 	 * the accent colour. The provider's own name, logo and support address
 	 * arrive once the site is paired and the hub pushes them.
 	 *
+	 * `support_phone` is the one field whose empty default is not a fallback
+	 * but an answer: there is no sensible telephone number to invent, so an
+	 * absent one means the card simply does not show a phone line. That is the
+	 * opposite direction from the three switches below, and correctly so — a
+	 * missing *setting* must not hide something, while a missing *value* has
+	 * nothing to show.
+	 *
 	 * **The three switches default to `true`, and that direction is
 	 * load-bearing.** They arrive from a hub new enough to send them; a site
 	 * paired to an older hub, or one whose branding push has not landed yet,
@@ -44,6 +51,7 @@ class Hub_Branding {
 			'agency_name'            => '',
 			'logo_url'               => '',
 			'support_email'          => '',
+			'support_phone'          => '',
 			'primary_color'          => '#0f172a',
 			'support_card_enabled'   => true,
 			'contact_button_enabled' => true,
@@ -81,6 +89,11 @@ class Hub_Branding {
 			'agency_name'            => isset( $input['agency_name'] ) ? sanitize_text_field( $input['agency_name'] ) : $defaults['agency_name'],
 			'logo_url'               => isset( $input['logo_url'] ) ? esc_url_raw( $input['logo_url'] ) : $defaults['logo_url'],
 			'support_email'          => isset( $input['support_email'] ) ? sanitize_email( $input['support_email'] ) : $defaults['support_email'],
+			// Free text rather than a validated phone number: the value is read
+			// and dialled by a human, and international prefixes, extensions and
+			// "(Mon-Fri 9-17)" suffixes are all things agencies really put here.
+			// A hub that never sends it leaves the line off the card entirely.
+			'support_phone'          => isset( $input['support_phone'] ) ? self::sanitize_phone( $input['support_phone'] ) : $defaults['support_phone'],
 			'primary_color'          => isset( $input['primary_color'] ) ? self::sanitize_color( $input['primary_color'] ) : $defaults['primary_color'],
 			// Absent means "the hub has no opinion", which is the default: show
 			// it. See defaults() for why that direction is not arbitrary.
@@ -117,6 +130,26 @@ class Hub_Branding {
 			return true;
 		}
 		return (bool) rest_sanitize_boolean( $input[ $key ] );
+	}
+
+	/**
+	 * Clean a provider telephone number for display.
+	 *
+	 * Bounded and stripped of markup, and nothing else. There is no format to
+	 * validate against that would not reject a real number somebody uses: this
+	 * string is dialled by a person reading it, not parsed.
+	 *
+	 * @param string $value Raw phone number from the hub.
+	 * @return string
+	 */
+	private static function sanitize_phone( $value ) {
+		$value = sanitize_text_field( (string) $value );
+		if ( '' === $value ) {
+			return '';
+		}
+		// mbstring is not guaranteed on every host, and `substr` alone would cut
+		// a multi-byte character in half — the same guard Signature_Scanner uses.
+		return function_exists( 'mb_substr' ) ? mb_substr( $value, 0, 64 ) : substr( $value, 0, 64 );
 	}
 
 	/**

@@ -4,7 +4,7 @@ Tags: maintenance, site health, security, updates, management
 Requires at least: 6.0
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.15.0
+Stable tag: 1.16.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -235,6 +235,11 @@ PHP 7.4 or newer and WordPress 6.0 or newer. Backups additionally need the
 
 == Upgrade Notice ==
 
+= 1.16.0 =
+The support card on your dashboard can now show your provider's telephone
+number, if they have set one in their hub. Nothing you had set up changes; no
+action needed.
+
 = 1.15.0 =
 The malware scan now counts the plugins on disk itself instead of taking
 WordPress' word for what is installed, so a plugin that has hidden itself from
@@ -291,6 +296,10 @@ re-pair the site with your hub after updating, and re-enter the backup
 passphrase. Existing backups still need the old passphrase to decrypt.
 
 == Changelog ==
+
+= 1.16.0 =
+* Add: the dashboard support card can show a telephone number for whoever maintains this site, alongside the email address. It is set by your provider in their hub and pushed here with the rest of the card, and the line is shown only when they have set one &mdash; a support card advertising a blank telephone number is worse than one without. On a phone it is a `tel:` link, because that is where a good share of WordPress dashboards are actually read.
+* Note: additive in both directions. A hub too old to send a number leaves the card exactly as it is today, and a number that arrives on a site running an older release of this plugin is simply ignored.
 
 = 1.15.0 =
 * Add: the malware scan now counts the plugins in `wp-content/plugins` itself and compares that against the list WordPress reports. Malware that hides a plugin does it by answering the question before WordPress can &mdash; the Plugins screen, this plugin's inventory and, worst of all, its file checks then all agree the plugin is not installed, so not one of its files is ever hashed against the published original. A plugin on disk that the list leaves out, or an active plugin file that declares no plugin at all so nothing can list it, is now reported as a critical finding.
