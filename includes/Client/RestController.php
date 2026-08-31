@@ -15,6 +15,7 @@
  *   GET  /scan      the last completed malware scan result
  *   POST /file      the current contents of one file the last scan flagged
  *   POST /residue   list, or delete, the leftovers of old backups and restores
+ *   POST /trace     render one of this site's own pages and attribute every byte
  *
  * @package JGMaintenance
  */
@@ -29,6 +30,7 @@ use JGMaintenance\Scan\Scan_Manager;
 use JGMaintenance\Scan\Scan_Store;
 use JGMaintenance\Support\Residue_Scanner;
 use JGMaintenance\Support\Settings_Store;
+use JGMaintenance\Trace\Trace_Manager;
 use WP_REST_Request;
 use WP_REST_Response;
 use WP_REST_Server;
@@ -263,6 +265,31 @@ class RestController {
 						// Deliberately not sanitized here, exactly as on /file:
 						// quietly altering a path would turn "delete this" into
 						// "delete something else". Residue_Scanner refuses
+						// anything it would have had to change.
+					),
+				),
+			)
+		);
+
+		// POST for the same reason `/file` is: the signature covers the body and
+		// not the query string, so a `?path=` would be the one parameter of this
+		// route travelling outside the HMAC — on a route that makes the site
+		// render a page and hand back its source.
+		register_rest_route(
+			BULW_REST_NAMESPACE,
+			'/trace',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'callback'            => array( $this, 'trace' ),
+				'permission_callback' => $guard,
+				'args'                => array(
+					'path' => array(
+						'required'    => true,
+						'type'        => 'string',
+						'description' => __( 'Site-relative path to render, e.g. "/".', 'bulwarden' ),
+						// No sanitize_callback, exactly as on /file and
+						// /residue: altering a path changes which page is
+						// rendered. Trace_Manager::validate_path() refuses
 						// anything it would have had to change.
 					),
 				),
@@ -574,6 +601,37 @@ class RestController {
 			return new WP_REST_Response( Residue_Scanner::clean( is_array( $paths ) ? $paths : array() ) );
 		}
 		return new WP_REST_Response( Residue_Scanner::scan() );
+	}
+
+	/**
+	 * POST /trace — render one of this site's own pages and say what produced it.
+	 *
+	 * Synchronous like `/repair` and `/residue`, and for the same reason: the
+	 * operator is looking at the page waiting for the answer, and a task id
+	 * would deliver it somewhere other than where the question was asked. It
+	 * takes a few seconds rather than a few milliseconds because the site
+	 * genuinely renders the page — see `Trace_Manager`.
+	 *
+	 * Nothing here reads file *contents*: the answer is the page's own HTML plus
+	 * the paths and line numbers that produced it.
+	 *
+	 * @param WP_REST_Request $request Incoming request.
+	 * @return WP_REST_Response|\WP_Error
+	 */
+	public function trace( WP_REST_Request $request ) {
+		$path   = (string) $request->get_param( 'path' );
+		$result = Trace_Manager::run( $path );
+		if ( is_wp_error( $result ) ) {
+			return $result;
+		}
+		\JGMaintenance\Support\Audit_Log::record(
+			\JGMaintenance\Support\Audit_Log::TRACE_TRIGGERED,
+			array(
+				'source' => 'hub',
+				'path'   => $path,
+			)
+		);
+		return new WP_REST_Response( $result );
 	}
 
 	/**

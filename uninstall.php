@@ -42,6 +42,17 @@ delete_option( 'jgm_backup_status' );
 delete_option( 'jgm_backup_excludes_seeded' );
 delete_option( 'jgm_update_release' );
 
+// Page-trace tokens and results (mirrors Trace\Tracer's transient prefixes).
+// These are short-lived — two minutes — so on almost every uninstall there is
+// nothing here to find. They are swept anyway because a transient with no
+// expiry sweeper of its own outlives the plugin whenever the site's cron is not
+// running, which is a fair share of the sites this plugin is installed on.
+foreach ( array( '_transient_bulw_trace_%', '_transient_timeout_bulw_trace_%' ) as $bulw_trace_pattern ) {
+	$wpdb->query( // phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.NotPrepared
+		$wpdb->prepare( "DELETE FROM {$wpdb->options} WHERE option_name LIKE %s", $bulw_trace_pattern )
+	);
+}
+
 // Drop the audit-log table, under both its current and pre-rename names
 // (mirrors Support\Audit_Log::TABLE).
 foreach ( array( 'bulw_audit_log', 'jgm_audit_log' ) as $bulw_audit_suffix ) {

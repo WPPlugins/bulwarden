@@ -4,7 +4,7 @@ Tags: maintenance, site health, security, updates, management
 Requires at least: 6.0
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.16.0
+Stable tag: 1.17.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -296,6 +296,12 @@ re-pair the site with your hub after updating, and re-enter the backup
 passphrase. Existing backups still need the old passphrase to decrypt.
 
 == Changelog ==
+
+= 1.17.0 =
+* Add: **page tracing**. Your provider can now ask this site, from their hub, to render one of its own public pages and report which file produced each line of the HTML that came back &mdash; core, a plugin, the theme, a must-use plugin, a drop-in. The question it exists to answer is the one nothing in WordPress answers: *which* plugin adds the Google Fonts tag, or the tracking script, or the markup nobody can find a setting for. Styles and scripts are reported separately with the callback that enqueued each one, because those tags are printed by WordPress itself and naming WordPress helps nobody.
+* Note: the trace never alters the page. Nothing is injected into the output, no marker and no comment; the attribution travels beside the HTML as byte offsets, so what is measured is exactly the page a visitor would have received. Two things it reports honestly rather than papering over: a page served straight from a page cache never reaches this plugin at all, and a plugin that captures whole sections of the page into its own output buffer collapses everything inside it to one line. Both are said out loud rather than guessed around.
+* Note: a trace runs only for a request carrying a single-use token this site minted seconds earlier for one specific page of its own, and the token is spent before the page renders. Only paths on this site can be traced, no file contents are ever read or sent, and every trace is written to the activity log.
+* Add: `POST /jgm/v1/trace` for the above. Additive: a hub too old to know about it never calls it, and a hub that calls it on an older release of this plugin is told the route does not exist rather than handed an empty answer.
 
 = 1.16.0 =
 * Add: the dashboard support card can show a telephone number for whoever maintains this site, alongside the email address. It is set by your provider in their hub and pushed here with the rest of the card, and the line is shown only when they have set one &mdash; a support card advertising a blank telephone number is worse than one without. On a phone it is a `tel:` link, because that is where a good share of WordPress dashboards are actually read.
