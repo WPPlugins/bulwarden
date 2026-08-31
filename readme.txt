@@ -4,7 +4,7 @@ Tags: maintenance, site health, security, updates, management
 Requires at least: 6.0
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.17.0
+Stable tag: 1.17.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -235,6 +235,11 @@ PHP 7.4 or newer and WordPress 6.0 or newer. Backups additionally need the
 
 == Upgrade Notice ==
 
+= 1.17.1 =
+Fixes false "a WordPress core file is missing" and "no longer matches the
+official release" findings on the readme and licence files a non-English
+WordPress installs under a translated name.
+
 = 1.16.0 =
 The support card on your dashboard can now show your provider's telephone
 number, if they have set one in their hub. Nothing you had set up changes; no
@@ -296,6 +301,10 @@ re-pair the site with your hub after updating, and re-enter the backup
 passphrase. Existing backups still need the old passphrase to decrypt.
 
 == Changelog ==
+
+= 1.17.1 =
+* Fix: an untouched WordPress could be reported as having a missing or modified core file. A non-English WordPress installs the readme and licence in its own language too &mdash; `liesmich.html` on a German site, `licenza.html` on an Italian one, eight more names across the languages &mdash; and only the English `readme.html` and `license.txt` were treated as the documentation they are. So deleting them, which most hardening guides tell you to do and a good many hosts already have, was reported as a missing core file, and a copy edited to hide the version number or rewritten in transit was reported as a critical modification. Neither could be cleared: the file's own language package stopped shipping it years ago.
+* Change: the release's documentation is now recognised by what it is &mdash; a readme or licence sitting in the site root &mdash; rather than by a list of the English names, so the same is true of every language and of any name a future one uses. Files inside `wp-admin` and `wp-includes` are unaffected: nothing legitimately rewrites one of those, whatever its extension, and a modified one is still a critical finding. The skipped files are still pattern-scanned for malware exactly as before.
 
 = 1.17.0 =
 * Add: **page tracing**. Your provider can now ask this site, from their hub, to render one of its own public pages and report which file produced each line of the HTML that came back &mdash; core, a plugin, the theme, a must-use plugin, a drop-in. The question it exists to answer is the one nothing in WordPress answers: *which* plugin adds the Google Fonts tag, or the tracking script, or the markup nobody can find a setting for. Styles and scripts are reported separately with the callback that enqueued each one, because those tags are printed by WordPress itself and naming WordPress helps nobody.

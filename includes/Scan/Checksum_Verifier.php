@@ -9,8 +9,9 @@
  *
  * Three deliberate restraints:
  *
- * - **Only files the release actually owns.** `wp-config.php`, `.htaccess` and
- *   everything under `wp-content/` are legitimately modified, so they are never
+ * - **Only files the release actually owns.** `wp-config.php`, `.htaccess`,
+ *   everything under `wp-content/` and the release's own root-level
+ *   documentation are legitimately rewritten or deleted, so they are never
  *   compared. The "unexpected file" check likewise covers only `wp-admin/` and
  *   `wp-includes/`, where nothing should ever be added.
  * - **A plugin we can't verify is not a finding.** Premium and bespoke plugins
@@ -116,6 +117,11 @@ class Checksum_Verifier {
 	 * Paths under the core release that are expected to differ on a live site.
 	 * Compared as site-relative, forward-slashed paths.
 	 *
+	 * The release's root-level documentation — `readme.html`, `license.txt` and
+	 * the translated twins a localized package ships beside them — is not
+	 * listed here. It is matched by shape instead, in `is_core_doc()`, which
+	 * explains why a list of names was the wrong tool for it.
+	 *
 	 * @var array
 	 */
 	private static $core_mutable = array(
@@ -123,8 +129,6 @@ class Checksum_Verifier {
 		'wp-config-sample.php',
 		'.htaccess',
 		'web.config',
-		'readme.html',
-		'license.txt',
 		'wp-content/index.php',
 	);
 
@@ -888,7 +892,68 @@ class Checksum_Verifier {
 			return true;
 		}
 		// wp-content is the site's own; the release's copy is only a starting point.
-		return 0 === strpos( $relative, 'wp-content/' );
+		if ( 0 === strpos( $relative, 'wp-content/' ) ) {
+			return true;
+		}
+		return self::is_core_doc( $relative );
+	}
+
+	/**
+	 * Is this documentation the release drops in the site root?
+	 *
+	 * `readme.html` and `license.txt` were exempt from the start, for the
+	 * ordinary reason: they name the WordPress version to anyone who asks for
+	 * them, so every hardening guide and a fair number of managed hosts delete
+	 * them. Their absence is a decision somebody made, not a broken install.
+	 *
+	 * What naming those two missed is that **a localized package ships the same
+	 * two files under translated names as well, and the checksum manifest lists
+	 * them**: `liesmich.html` on de_DE and de_CH, `licenza.html` on it_IT,
+	 * `olvasdel.html` and `licenc.txt` on hu_HU, `procitajme.html` and
+	 * `licenca.txt` on hr, `lisenssi.html` on fi, `licens.html` on da_DK,
+	 * `trwydded.txt` on cy, `licencia.txt` on es_ES — ten names across the
+	 * builds up to 6.0, none in the packages since, and all of them still on
+	 * the disk of every site installed while they were shipped.
+	 *
+	 * A twin under a name nobody thought of got none of the exemption its
+	 * English original has. So the same host that deleted `readme.html` on a
+	 * German site produced a `core_missing` for `liesmich.html`, and a copy
+	 * that no longer matches its release — edited to strip the version banner,
+	 * rewritten line-ending-for-line-ending by an ASCII-mode FTP transfer, or
+	 * simply left at an older release's contents — produced a **critical**
+	 * `core_modified` on an untouched WordPress. Neither is clearable: there is
+	 * nothing an operator can do about a file the localized package stopped
+	 * shipping years ago.
+	 *
+	 * Matched by shape rather than by that list of ten, because the list is a
+	 * moving target across 128 locales and the shape is not: **the root of a
+	 * WordPress release holds nothing but PHP bootstrap files and
+	 * documentation.** Every root-level entry in every core manifest is either
+	 * a `.php` or one of these; no build of any locale has ever put something
+	 * executable there. An extension test therefore covers the twins that
+	 * exist, the ones that only ever existed in an older release still sitting
+	 * on someone's disk, and any a future locale adds — with no table to keep
+	 * current. Deliberately root-only: `wp-admin/` and `wp-includes/` ship
+	 * `.html` and `.txt` files too, and nothing legitimately rewrites one of
+	 * those.
+	 *
+	 * Nothing is given up by it. These paths never reach `verified_paths`
+	 * either, so the `.html` ones are pattern-scanned by Layer B like any other
+	 * unverified file (`html` and `htm` are both in its `SCAN_EXTENSIONS`) —
+	 * which is the check that would actually catch something hidden in one —
+	 * and a `.txt` in the site root can't execute anywhere to begin with. What
+	 * is dropped is only the claim that a documentation file differing from its
+	 * published copy says anything about the site.
+	 *
+	 * @param string $relative Site-relative, forward-slashed path.
+	 * @return bool
+	 */
+	private static function is_core_doc( $relative ) {
+		if ( false !== strpos( $relative, '/' ) ) {
+			return false;
+		}
+		$ext = strtolower( (string) pathinfo( $relative, PATHINFO_EXTENSION ) );
+		return in_array( $ext, array( 'html', 'htm', 'txt' ), true );
 	}
 
 	/**
