@@ -121,6 +121,81 @@ class Signature_Scanner {
 				'pattern'  => '/`\s*\$_(POST|GET|REQUEST|COOKIE)\s*\[/i',
 				'label'    => 'Shell backtick execution of request data',
 			),
+			array(
+				// eval() is not the only way to run request data. A gadget shell
+				// hands a superglobal straight to call_user_func[_array]() as the
+				// *callable*; nothing legitimate names its function from the
+				// request body.
+				'id'       => 'request_to_call',
+				'severity' => 'critical',
+				'pattern'  => '/\bcall_user_func(?:_array)?\s*\(\s*(?:stripslashes\s*\(\s*)?\$_(?:POST|GET|REQUEST|COOKIE|SERVER)\b/i',
+				'label'    => 'Runs request data through a dynamic function call',
+			),
+			array(
+				// The variable-function form of the same thing: $_GET['f']().
+				'id'       => 'dynamic_call_request',
+				'severity' => 'critical',
+				'pattern'  => '/\$_(?:POST|GET|REQUEST|COOKIE)\s*\[[^\]\n]{1,60}\]\s*\(/',
+				'label'    => 'Calls request data as a function name',
+			),
+
+			// --- Authentication & privilege backdoors. ---
+			// A plugin is not a webshell to be a backdoor: the second-most common
+			// shape of WordPress malware is a plausible-looking plugin that forges
+			// a login, plants a hidden administrator, or gates a privileged action
+			// on a hard-coded key. Layer A cannot see any of it (this code is not
+			// published on wordpress.org, so it has no checksums), and the eval/
+			// shell patterns above do not describe it. Each rule here pairs the
+			// privileged sink with the thing that makes its use illegitimate, so a
+			// legitimate auth/SSO plugin — which sets a session only after checking
+			// a password, and never selects the account for the caller — does not
+			// match.
+			array(
+				// wp_set_auth_cookie()/wp_set_current_user() is legitimate in an
+				// SSO or magic-link plugin, but only for an account the request
+				// authenticated *as*. Selecting the target administrator on the
+				// caller's behalf — array_rand() over the admins, or a query keyed
+				// to the administrator role — and then forging a session for it is
+				// an authentication bypass with no honest form.
+				'id'       => 'admin_session_forge',
+				'severity' => 'critical',
+				'pattern'  => '/(?:[\'"]role[\'"]\s*=>\s*[\'"]administrator[\'"]|array_rand)\s*[\s\S]{0,500}?wp_set_(?:auth_cookie|current_user)\s*\(/i',
+				'label'    => 'Forges a login session for an administrator account',
+			),
+			array(
+				// A request value compared to a *string literal* and then, within
+				// reach, a privileged sink is the "backdoor password" shape. An
+				// OAuth/nonce check compares the request against a stored or
+				// session value (a variable), never a constant baked into the file.
+				'id'       => 'hardcoded_backdoor_key',
+				'severity' => 'critical',
+				'pattern'  => '/\$_(?:GET|POST|REQUEST|COOKIE)\b[\s\S]{0,160}?(?:===?|!==?)\s*[\'"][^\'"\n]{6,}[\'"][\s\S]{0,500}?(?:wp_set_auth_cookie|wp_set_current_user|\beval\s*\(|\bcall_user_func|\bassert\s*\(|shell_exec|passthru|proc_open|\bsystem\s*\()/i',
+				'label'    => 'Runs a privileged action when request data matches a hard-coded key',
+			),
+			array(
+				// Rewriting the users query to drop rows by a hidden meta flag —
+				// the raw NOT IN (SELECT ... usermeta ...) spliced into
+				// pre_user_query, or a NOT EXISTS meta clause added in
+				// rest_user_query — hides an account from every administrator who
+				// looks. Legitimate code adds columns and filters to that screen;
+				// it does not subtract users from it.
+				'id'       => 'hidden_user_query',
+				'severity' => 'critical',
+				'pattern'  => '/(?:pre_user_query|rest_user_query)[\s\S]{0,800}?(?:NOT\s+IN\s*\(\s*SELECT[\s\S]{0,200}?usermeta|[\'"]compare[\'"]\s*=>\s*[\'"]NOT\s+EXISTS[\'"])/i',
+				'label'    => 'Hides user accounts from the WordPress users list',
+			),
+			array(
+				// wp_create_user()/wp_insert_user() with the administrator role is
+				// how core's own installer seeds the first admin — so the honest
+				// form passes the credentials as form *variables*. Passing them as
+				// a constant or string literal (\s*+(?!\$) — possessive, so the
+				// whitespace cannot be given back to slip the lookahead past a
+				// leading $) is a self-planting admin, not a registration flow.
+				'id'       => 'silent_admin_creation',
+				'severity' => 'critical',
+				'pattern'  => '/wp_(?:create_user|insert_user)\s*\(\s*+(?!\$)[\s\S]{0,900}?(?:set_role\s*\(\s*[\'"]administrator[\'"]|[\'"]role[\'"]\s*=>\s*[\'"]administrator[\'"])/i',
+				'label'    => 'Creates an administrator account from hard-coded credentials',
+			),
 
 			// --- Known webshell fingerprints. ---
 			array(
