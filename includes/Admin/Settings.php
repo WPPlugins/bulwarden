@@ -17,6 +17,7 @@ use JGMaintenance\Backup\Cipher;
 use JGMaintenance\Backup\Uploader;
 use JGMaintenance\Backup\Zip_Stream_Writer;
 use JGMaintenance\Client\Hub_Branding;
+use JGMaintenance\Scan\Rule_Sync;
 use JGMaintenance\Scan\Scan_Reporter;
 use JGMaintenance\Scan\Scan_Store;
 use JGMaintenance\Support\Audit_Log;
@@ -173,11 +174,22 @@ class Settings {
 				'backupRunning' => Backup_Status::is_running(),
 				'stepLabels'    => self::step_labels(),
 				'i18n'          => array(
-					'removeRow'           => __( 'Remove this folder', 'bulwarden' ),
-					'excludeLabel'        => __( 'Excluded folder, relative to the site root', 'bulwarden' ),
-					'finishedReload'      => __( 'The run has finished — reload this page to bring the summary above up to date.', 'bulwarden' ),
-					'confirmCancelBackup' => __( 'Cancel the running backup? Progress so far will be discarded and its temporary files removed.', 'bulwarden' ),
-					'confirmRegenerate'   => __( 'Regenerating will disconnect the hub using the current credentials. Continue?', 'bulwarden' ),
+					'removeRow'            => __( 'Remove this folder', 'bulwarden' ),
+					'excludeLabel'         => __( 'Excluded folder, relative to the site root', 'bulwarden' ),
+					'finishedReload'       => __( 'The run has finished — reload this page to bring the summary above up to date.', 'bulwarden' ),
+					'confirmCancelBackup'  => __( 'Cancel the running backup? Progress so far will be discarded and its temporary files removed.', 'bulwarden' ),
+					'confirmRegenerate'    => __( 'Regenerating will disconnect the hub using the current credentials. Continue?', 'bulwarden' ),
+					// The passphrase meter. Advisory only — see the markup and
+					// `passphraseStrength()` in settings.js for why nothing here
+					// is enforced, and why length outranks punctuation.
+					'strengthPrefix'       => __( 'Passphrase strength', 'bulwarden' ),
+					'strengthVeryWeak'     => __( 'Very weak', 'bulwarden' ),
+					'strengthWeak'         => __( 'Weak', 'bulwarden' ),
+					'strengthFair'         => __( 'Fair', 'bulwarden' ),
+					'strengthGood'         => __( 'Good', 'bulwarden' ),
+					'strengthStrong'       => __( 'Strong', 'bulwarden' ),
+					'strengthAdviceLength' => __( 'Longer is what helps most — try four or five unrelated words.', 'bulwarden' ),
+					'strengthAdviceSets'   => __( 'Mixing in a capital, a digit or a symbol adds a little more.', 'bulwarden' ),
 				),
 			)
 		);
@@ -373,6 +385,12 @@ class Settings {
 		$last_scan    = Scan_Store::get_result();
 		$scan_state   = Scan_Store::get_state();
 		$scan_running = null !== $scan_state;
+		// Whether this site is actually receiving signature updates. The
+		// scanner works either way — an unreachable hub leaves it on the table
+		// the plugin ships — so the only place the difference is visible is
+		// here, and "is this site getting signatures?" is the first question of
+		// every support conversation about a scan that found nothing.
+		$rule_summary = Rule_Sync::summary();
 		require BULW_PLUGIN_DIR . 'includes/Admin/views/settings.php';
 	}
 

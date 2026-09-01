@@ -12,6 +12,14 @@
  * `warning` rather than `critical`, or left out entirely — the checksum
  * verifier (Layer A) is the high-confidence half of the scan.
  *
+ * **The table below is the floor, not the whole of it** (1.19.0). The hub
+ * publishes signatures too, and can withdraw one of these; `Rule_Set` is where
+ * the two are merged and `Rule_Sync` is what fetches them. That exists because
+ * holding every pattern here made each new detection a plugin release across
+ * every fleet — and each detection that turned out to be *wrong* a release too,
+ * while every agency dismissed the same false positive by hand in the meantime.
+ * A site that has never reached a hub runs exactly this table and nothing else.
+ *
  * @package JGMaintenance
  */
 
@@ -51,12 +59,38 @@ class Signature_Scanner {
 	const SCAN_EXTENSIONS = array( 'php', 'phtml', 'php3', 'php4', 'php5', 'php7', 'phar', 'inc', 'js', 'html', 'htm', 'htaccess' );
 
 	/**
-	 * Signature table. Each entry: id, severity, a case-insensitive regex, and a
-	 * human label. Patterns are matched against raw file text.
+	 * The signature table this scan actually runs.
+	 *
+	 * The built-in table below, merged with whatever the hub publishes and
+	 * minus whatever it has withdrawn — see `Rule_Set`. Kept as a thin wrapper
+	 * so every caller reads the merged answer and nobody can accidentally scan
+	 * with the built-ins alone.
 	 *
 	 * @return array
 	 */
 	private static function patterns() {
+		// Guarded like `Plugin::safe_init`: an interrupted manual file swap can
+		// leave this file next to an older tree with no `Rule_Set` in it, and a
+		// scan that fatals mid-walk is worse than one running the built-in
+		// table. Falling back is also exactly what an unpaired site does, so the
+		// degraded behaviour is a behaviour the product already has.
+		if ( ! class_exists( __NAMESPACE__ . '\Rule_Set' ) ) {
+			return self::builtin_patterns();
+		}
+		return Rule_Set::patterns( self::builtin_patterns() );
+	}
+
+	/**
+	 * Signature table. Each entry: id, severity, a case-insensitive regex, and a
+	 * human label. Patterns are matched against raw file text.
+	 *
+	 * **This is what a site scans with when it has never reached a hub**, which
+	 * is why it stays here rather than moving to the hub entirely: a fresh
+	 * install, or one whose hub is down, must not be scanning for nothing.
+	 *
+	 * @return array
+	 */
+	private static function builtin_patterns() {
 		return array(
 			// --- Obfuscated execution: no legitimate use in WordPress code. ---
 			array(
@@ -240,6 +274,22 @@ class Signature_Scanner {
 	}
 
 	/**
+	 * Whether the hub has withdrawn a signature raised outside the table.
+	 *
+	 * Guarded like `patterns()`, and for the same reason: a missing `Rule_Set`
+	 * must degrade to "nothing is withdrawn", never to a fatal inside a scan.
+	 *
+	 * @param string $id Finding id.
+	 * @return bool
+	 */
+	private static function withdrawn( $id ) {
+		if ( ! class_exists( __NAMESPACE__ . '\Rule_Set' ) ) {
+			return false;
+		}
+		return Rule_Set::is_withdrawn( $id );
+	}
+
+	/**
 	 * Whether a file is worth scanning at all.
 	 *
 	 * Anything with a scannable extension qualifies; so does *every* file under
@@ -328,7 +378,12 @@ class Signature_Scanner {
 			// contain actual letters. Random/structured binary noise essentially never
 			// does; an image-polyglot webshell (a real image with PHP appended, the actual
 			// common attack) still does.
-			if ( $in_uploads && ! isset( $seen['php_in_uploads'] ) && self::is_non_php_extension( $path )
+			// Raised from this logic rather than from the table, so the merge in
+			// `Rule_Set` has no row to drop — but a signature an operator switched
+			// off fleet-wide has to actually stop firing, whichever mechanism
+			// raises it.
+			if ( $in_uploads && ! isset( $seen['php_in_uploads'] ) && ! self::withdrawn( 'php_in_uploads' )
+				&& self::is_non_php_extension( $path )
 				&& preg_match( '/<\?(?:php|=)([\x09\x0A\x0D\x20-\x7E]{10,})/i', $text, $m, PREG_OFFSET_CAPTURE )
 				&& preg_match_all( '/[A-Za-z]/', $m[1][0] ) >= self::MIN_LETTERS_AFTER_TAG ) {
 				$seen['php_in_uploads'] = true;

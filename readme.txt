@@ -1,10 +1,10 @@
 === Bulwarden ===
 Contributors: bulwarden
-Tags: maintenance, site health, security, updates, management
+Tags: maintenance, security, backup, malware, monitoring
 Requires at least: 6.0
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.18.0
+Stable tag: 1.19.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -12,20 +12,102 @@ Site agent for health monitoring, malware scanning, encrypted backups and remote
 
 == Description ==
 
-Bulwarden is the **site agent**, installed on each managed
-WordPress site. It exposes a signed REST API (`jgm/v1`) that a **Bulwarden
-hub** calls to read health and security data and to trigger updates. The hub
-is a separate application — it is not part of this plugin — and this plugin
-talks to no hub at all until you pair it with one.
+Bulwarden is the **site agent**, installed on each managed WordPress site. It
+exposes a signed REST API (`jgm/v1`) that a **Bulwarden hub** calls to read
+health and security data, run checks and trigger updates. The hub is a separate
+application — it is not part of this plugin — and **this plugin talks to no hub
+at all until you pair it with one**. On its own it sends nothing anywhere.
 
-= Features =
+It is built for the person who is responsible for a site they did not build:
+an agency looking after forty of them, or an owner who wants one place that
+answers "is this thing all right?" without logging into it.
 
-* Site health snapshots (versions, pending updates, disk, WordPress Site Health tests)
-* Full plugin & theme inventory (version, active status, available update) per site
-* Configuration-level security checks with a posture score
-* Remote core / plugin / theme updates, wrapped in maintenance mode
-* Zero-knowledge encrypted backups: the passphrase stays on your server and is never transmitted
-* A dashboard card showing who maintains this site and how to reach them
+= What it reports =
+
+* **Site health** — WordPress, PHP and plugin versions, pending updates, disk
+  usage, and WordPress' own Site Health tests, collected in one snapshot.
+* **A full plugin and theme inventory**, with each item's version, whether it
+  is active, whether an update is waiting, and whether it came from
+  WordPress.org at all — which is what lets a hub match it against a CVE feed.
+* **Must-use plugins**, which WordPress runs on every single request with
+  nothing activating them and no way to switch one off from the admin. Nothing
+  else in wp-admin lists them properly, and dropping a file there is the tidiest
+  way to install a backdoor.
+* **Configuration-level security checks** with a posture score — file editing,
+  directory listing, XML-RPC, debug output, and the rest of the settings that
+  quietly decide how exposed a site is.
+* **Unfinished updates.** An update that already replaced a site's files can
+  still fail to finish, and neither state clears itself: a pending database
+  schema upgrade that every administrator is sent to and the public site hides
+  completely, or a leftover `.maintenance` lock from an updater that died
+  mid-copy. Both are reported, and both can be finished from the hub by running
+  exactly what WordPress itself would have run.
+* **Email delivery.** WordPress keeps no record of the mail a site sends: when
+  a contact form stops delivering or an order confirmation never arrives, the
+  error is raised and thrown away. This counts what was attempted, what failed
+  and why, and reports which transport is doing it — PHP's `mail()`, an SMTP
+  server, or the plugin that configured one. No part of any message is stored:
+  not the recipient, not the subject, not the body.
+
+= What it finds =
+
+* **A malware scan in three layers.** Every core and WordPress.org file is
+  verified against its *published* checksums, so a modified file is found
+  whether or not anybody has written a signature for what was put in it; then
+  every file is read for the code patterns webshells and injected backdoors
+  actually use. Findings carry the file, the line and a short excerpt.
+* **Backdoors that arrive dressed as an ordinary plugin** — a forged
+  administrator login, a privileged action gated on a key baked into the file,
+  an account created from hard-coded credentials, users hidden from the users
+  list. A plugin absent from WordPress.org has no published files to check it
+  against, so without this a hostile one surfaced only as *unverifiable*.
+* **A plugin hiding itself.** Malware that conceals a plugin does it by
+  answering the question before WordPress can — and the hidden plugin is then
+  also the one plugin whose files are never checked. The scan counts what is on
+  disk itself and compares.
+* **Server-configuration files.** `.htaccess`, `php.ini` and `.user.ini` are
+  the one part of a WordPress install that changes what the *server* does
+  rather than what WordPress does, and nothing in wp-admin shows them. A file
+  set to run before every request, a rule that makes uploaded images execute as
+  PHP, a redirect that only fires for search engines: all reported, with the
+  line. Nothing is ever changed for you — a good share of those directives are
+  written deliberately by a host or a security plugin, and the point is that
+  you get to decide which.
+* **Leftover files.** An interrupted backup, a finished restore and a migration
+  plugin all leave things behind and none of them clean up: a
+  `wp-config.php.bak` the web server hands out as plain text, a `database.sql`
+  in the web root, an installer that overwrites the site with no login. Found,
+  measured, and removable from the hub — and the *site* decides what may be
+  deleted, so a stale list can only ever be refused.
+* **Signatures that keep up.** The scan's pattern list can be updated by your
+  provider without updating this plugin, so a new detection reaches the site in
+  hours rather than waiting for a release to travel a whole fleet. A site that
+  has never been paired scans with the list this plugin ships.
+
+= What it does =
+
+* **Remote core, plugin and theme updates**, wrapped in maintenance mode so
+  visitors never see a half-updated site — and taken off the host's PHP time
+  limit, so a core update on shared hosting finishes instead of being killed
+  part-way.
+* **Zero-knowledge encrypted backups.** The archive is built *and encrypted on
+  this server*, under a passphrase that is never transmitted anywhere;
+  only the ciphertext is uploaded. Nobody — including whoever runs the hub —
+  can read a backup without that passphrase. Restores work the same way in
+  reverse, and can put back the database alone if that is all that broke.
+* **Page tracing.** Your provider can ask this site to render one of its own
+  public pages and report which file produced each line of the HTML — core, a
+  plugin, the theme, a must-use plugin. It answers the question nothing in
+  WordPress answers: *which* plugin adds the Google Fonts tag, or the tracking
+  script, or the markup nobody can find a setting for. The page is never
+  altered to do it.
+* **WP-Cron on a schedule that actually runs.** A site with no visitors runs no
+  cron, which is how scheduled posts, order emails and licence checks quietly
+  stop.
+* **A support card on the dashboard** naming whoever maintains the site, how to
+  reach them, and a *Request help* button that files a ticket with them
+  directly — attached to the right site, without the owner having to explain
+  which one.
 
 = Pairing =
 
@@ -67,6 +149,18 @@ Once paired, data only moves in these cases:
 * **Finishing an interrupted update**, when the paired hub asks. Nothing is
   sent in that exchange; the site runs WordPress' own database upgrade, or
   deletes an expired `.maintenance` lock file, and reports the outcome.
+* **Server-configuration files**, when the paired hub asks: the contents of
+  this site's `.htaccess`, `php.ini` and `.user.ini` files, so the hub can show
+  what is in them and when they last changed. These are configuration, not
+  content — no post, page, media file or user data is read.
+* **Email counters**, as part of the health snapshot: how many messages this
+  site attempted and how many failed over the last seven days, the error text
+  the mail server returned, and which transport is sending. **No part of any
+  message is recorded** — not the recipient, not the subject, not the body.
+* **A traced page**, only when the hub asks for one: the HTML of a single
+  public page of this site, exactly as an anonymous visitor would receive it,
+  plus the file paths and line numbers that produced it. No file contents are
+  read and no logged-in view is ever rendered.
 
 Independently of any hub pairing, this plugin verifies WordPress core and
 wordpress.org-hosted plugin files by comparing local file hashes against the
@@ -190,6 +284,15 @@ agent going unreachable. Deleting the plugin removes its settings, its audit-log
 table and its working directories (see `uninstall.php`); backups already stored
 on a hub are unaffected.
 
+= Is the plugin available in German? =
+
+Yes. Everything the plugin puts on screen &mdash; the settings page, the support
+card on the dashboard, every status message and every scan finding &mdash; is
+translated, and WordPress picks it up from your site's own language setting with
+nothing to configure. Both German locales are covered: *Deutsch* and *Deutsch
+(Sie)*. The wording is formal throughout, because these screens are read by the
+owner of the site rather than by the agency that maintains it.
+
 = Does it work on multisite? =
 
 The plugin runs per site. A network-wide database upgrade is reported but not
@@ -301,6 +404,69 @@ re-pair the site with your hub after updating, and re-enter the backup
 passphrase. Existing backups still need the old passphrase to decrypt.
 
 == Changelog ==
+
+= 1.19.0 =
+* Add: **German**. Every screen this plugin adds &mdash; the settings page, the dashboard
+  support card, every status message, every scan finding and every error &mdash; is
+  translated, in both *Deutsch* and *Deutsch (Sie)*. Nothing to configure: WordPress uses
+  your site's own language setting. The wording is formal throughout, because these
+  screens are read by the person whose site it is rather than by the agency maintaining
+  it.
+* Add: a page trace now lists the page's resource hints &mdash; the
+  `<link rel="preconnect">` and `<link rel="dns-prefetch">` tags &mdash; and says which
+  plugin asked for each one. That tag is the reason a page reaches out to a third-party
+  server before it has drawn anything, it is what a webfont privacy check flags, and it
+  was the one thing on a traced page the trace could not name: nothing enqueues it, and
+  WordPress prints it itself, so tracing the bytes only ever answered "WordPress". Hints
+  added through WordPress' own filter now carry the callback that added them; hints
+  printed straight into a theme template are found in the page and labelled with the file
+  that printed them.
+* Add: **server-configuration checks**. The `.htaccess`, `php.ini` and `.user.ini` files
+  inside your WordPress folder are now read and reported to your provider, with a history
+  of every time one of them changed. These are the one part of a WordPress install that
+  changes what the *server* does rather than what WordPress does &mdash; nothing in the
+  WordPress admin shows them, and a single line in one can outlive every other trace of a
+  break-in. Flagged: a file set to run before every request, a rule that makes uploaded
+  images execute as PHP, a redirect that only fires for search engines or for visitors
+  arriving from one, and a `php.ini` sitting in the media library, which has no legitimate
+  reason to exist.
+* Note: nothing is ever changed on your site. A good share of these directives are written
+  deliberately by a host or a security plugin, so the point is that you get to see them and
+  decide &mdash; not that they are removed for you. A folder correctly set to refuse PHP is
+  reported too, as good news rather than as a problem.
+* Add: the scan's signature list can now be updated by your provider without updating this
+  plugin. A new detection reaches your site within hours instead of waiting for a plugin
+  release to travel a whole fleet &mdash; and a signature that turns out to fire on a
+  legitimate plugin can be switched off just as quickly. A site that has never been paired,
+  or whose provider is unreachable, keeps scanning with the list this plugin ships.
+* Add: **email delivery is now monitored**. WordPress keeps no record of the mail a site
+  sends: when a contact form stops delivering, or an order confirmation never arrives, the
+  error is raised and thrown away and the site goes on looking perfectly healthy. This now
+  counts what the site tries to send and what fails, keeps the reason the mail server gave,
+  and reports which transport is doing it &mdash; PHP's `mail()`, an SMTP server, or the
+  plugin that configured one. Your provider sees it alongside everything else.
+* Note: no part of any message is recorded. Not the recipient, not the subject, not the
+  body &mdash; only how many were attempted, how many failed, and why. And "this site has
+  sent no email" is reported as exactly that rather than as a fault: a site with no forms
+  and no shop legitimately sends nothing for months.
+* Add: a malware scan can now be **cancelled** from your provider's hub. A full scan reads
+  every file on the site across several scheduled runs, so on a large or slow one it can
+  sit half-finished for a long time &mdash; and until now nothing could stop it, including
+  the next scan, which was refused because a run was already going. Cancelling stops the
+  walk on the site and lets a new scan start straight away.
+* Add: the backup passphrase field now shows how strong the passphrase is as you type.
+  Nothing is enforced &mdash; a backup passphrase is not a login, and nobody, including
+  your provider, can recover a backup without it, so being locked out by a rule you did
+  not expect would be far worse than a weak one. The meter simply says what helps:
+  **length beats punctuation**, and four unrelated words reach the top of the scale where
+  a short password with symbols in it does not.
+* Fix: a remote update could be killed part-way through by the host's PHP time limit. A
+  core update or a batch of plugin updates is downloaded, unpacked and installed inside a
+  single request, and thirty seconds &mdash; the default on a great many shared hosts
+  &mdash; is not long enough. The update is now taken off that clock and detached from the
+  connection that asked for it, so it always runs to completion even if the hub stops
+  waiting; the hub, for its part, now re-checks the site rather than reporting a slow
+  update as a failed one.
 
 = 1.18.0 =
 * Add: the malware scan now recognises the backdoors that arrive dressed as an ordinary plugin, not just the classic obfuscated webshells. A plugin absent from WordPress.org has no published files to check it against, so until now one like this surfaced only as *unverifiable* &mdash; never as malware &mdash; however plainly hostile its code. The scan now flags, as critical, a plugin that forges a login as an administrator it picked for the caller, that gates a privileged action on a secret key baked into the file, that creates an administrator from hard-coded credentials, that hides accounts from the users list, or that runs request data through a dynamic function call.

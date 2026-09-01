@@ -36,6 +36,7 @@ class Audit_Log {
 	const SCAN_TRIGGERED          = 'scan.triggered';
 	const SCAN_COMPLETED          = 'scan.completed';
 	const SCAN_FAILED             = 'scan.failed';
+	const SCAN_CANCELLED          = 'scan.cancelled';
 	const CRON_RAN                = 'cron.ran';
 	const REPAIR_SUCCEEDED        = 'repair.succeeded';
 	const REPAIR_FAILED           = 'repair.failed';
@@ -59,6 +60,7 @@ class Audit_Log {
 		self::SCAN_TRIGGERED          => 'Malware scan started',
 		self::SCAN_COMPLETED          => 'Malware scan completed',
 		self::SCAN_FAILED             => 'Malware scan failed',
+		self::SCAN_CANCELLED          => 'Malware scan cancelled',
 		self::CRON_RAN                => 'Ran scheduled tasks (cron)',
 		self::REPAIR_SUCCEEDED        => 'Finished an interrupted update',
 		self::REPAIR_FAILED           => 'Could not finish an interrupted update',

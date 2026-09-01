@@ -2,21 +2,22 @@
 /**
  * Plugin Name:       Bulwarden
  * Plugin URI:        https://bulwarden.net
- * Description:        Site agent for remote health monitoring, malware scanning, zero-knowledge encrypted backups, and remote core/plugin/theme updates, driven by a Bulwarden hub you connect it to.
- * Version:           1.18.0
+ * Description:        Site agent for remote health monitoring, malware and server-configuration scanning, email-delivery monitoring, zero-knowledge encrypted backups and remote core/plugin/theme updates, driven by a Bulwarden hub you connect it to.
+ * Version:           1.19.0
  * Requires at least: 6.0
  * Requires PHP:      7.4
  * Author:            Justin Gloeckl
  * License:           GPL-2.0-or-later
  * License URI:       https://www.gnu.org/licenses/gpl-2.0.html
  * Text Domain:       bulwarden
+ * Domain Path:       /languages
  *
  * @package JGMaintenance
  */
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'BULW_VERSION', '1.18.0' );
+define( 'BULW_VERSION', '1.19.0' );
 define( 'BULW_PLUGIN_FILE', __FILE__ );
 define( 'BULW_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'BULW_PLUGIN_URL', plugin_dir_url( __FILE__ ) );

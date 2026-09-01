@@ -10,8 +10,10 @@ namespace JGMaintenance;
 use JGMaintenance\Admin\Settings;
 use JGMaintenance\Admin\Support_Card;
 use JGMaintenance\Backup\Backup_Manager;
+use JGMaintenance\Client\Mail_Monitor;
 use JGMaintenance\Client\RestController;
 use JGMaintenance\Restore\Restore_Manager;
+use JGMaintenance\Scan\Rule_Sync;
 use JGMaintenance\Scan\Scan_Manager;
 use JGMaintenance\Support\Audit_Log;
 use JGMaintenance\Support\Settings_Store;
@@ -56,6 +58,25 @@ final class Plugin {
 		$this->maybe_upgrade();
 		$this->maybe_seed_backup_excludes();
 
+		// The German catalogue that ships in `languages/`. Loaded on `init`
+		// rather than here, because since WordPress 6.7 a textdomain loaded
+		// before `init` is a `_doing_it_wrong()` notice on every request — the
+		// user's locale is not settled until then, so an earlier load can
+		// cache the wrong language for the rest of the request.
+		//
+		// Registered even though wordpress.org would serve translations by
+		// itself: that only covers a plugin the directory has approved and
+		// translated, and this catalogue has to work on a site running a build
+		// downloaded from the hub.
+		add_action( 'init', array( $this, 'load_textdomain' ) );
+
+		// Counting what this site sends. Three read-only hooks, registered
+		// unconditionally: the most common invisible failure on a managed
+		// WordPress site is mail that quietly stops arriving, and it is only
+		// countable at the moment it is attempted — there is nothing to go back
+		// and measure afterwards.
+		Mail_Monitor::init();
+
 		$this->safe_init( Settings::class );
 		$this->safe_init( Support_Card::class );
 		$this->safe_init( RestController::class );
@@ -70,6 +91,46 @@ final class Plugin {
 		// many times per scan — each tick works to a time budget, then
 		// reschedules itself until the walk is complete (see Scan_Manager).
 		add_action( Scan_Manager::CRON_HOOK, array( Scan_Manager::class, 'run' ), 10, 3 );
+
+		// Keeping this site's copy of the hub's signature table fresh (1.19.0).
+		// Only the hook is registered here — the fetch happens on its own
+		// schedule and before a scan, never during page load, because a
+		// scanner that made an HTTP call on every request would be paying for
+		// the network on the front end of somebody's customer's site.
+		Rule_Sync::init();
+		$this->schedule_rule_sync();
+	}
+
+	/**
+	 * Load the plugin's own translations.
+	 *
+	 * Public because it is a hook callback; not part of the plugin's API.
+	 *
+	 * @return void
+	 */
+	public function load_textdomain() {
+		load_plugin_textdomain( 'bulwarden', false, dirname( BULW_PLUGIN_BASENAME ) . '/languages' );
+	}
+
+	/**
+	 * Make sure the signature refresh is on the schedule.
+	 *
+	 * Checked on every boot rather than only on activation: cron events are
+	 * lost by a database restore, by a migration plugin, and by anyone who
+	 * clears the option table — and a site quietly running a two-year-old
+	 * signature table is exactly the failure this feature exists to remove, so
+	 * it must not depend on a single write at activation time.
+	 *
+	 * @return void
+	 */
+	private function schedule_rule_sync() {
+		try {
+			if ( ! wp_next_scheduled( Rule_Sync::CRON_HOOK ) ) {
+				wp_schedule_event( time() + MINUTE_IN_SECONDS, 'twicedaily', Rule_Sync::CRON_HOOK );
+			}
+		} catch ( \Throwable $e ) {
+			return;
+		}
 	}
 
 	/**

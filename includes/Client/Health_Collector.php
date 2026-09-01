@@ -48,6 +48,10 @@ class Health_Collector {
 			'inventory'    => $this->inventory(),
 			'users'        => $this->users(),
 			'disk'         => $this->disk(),
+			// How this site sends email, and whether it is arriving. Counted
+			// as it happens by Mail_Monitor, because a failed send leaves no
+			// trace anywhere in WordPress to go back and measure.
+			'mail'         => Mail_Monitor::snapshot(),
 			'site_health'  => $this->site_health(),
 		);
 	}

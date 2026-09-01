@@ -14,6 +14,7 @@
  * @var array|null $last_scan    Last completed scan result, or null.
  * @var array|null $scan_state   In-progress scan run state, or null.
  * @var bool       $scan_running Whether a scan is running right now.
+ * @var array      $rule_summary Signature table state: version, fetched_at, added, withdrawn.
  */
 
 defined( 'ABSPATH' ) || exit;
@@ -294,6 +295,57 @@ $severity_labels = array(
 			$scan_tile
 		);
 
+		// What the scan is looking *for*, as distinct from when it last ran.
+		// A site that has never reached its hub scans with the table this
+		// plugin ships, which is a working scanner and not an error — so this
+		// tile says which of the two is true rather than treating one as a
+		// failure.
+		$rule_version = isset( $rule_summary['version'] ) ? (string) $rule_summary['version'] : '';
+		$rule_fetched = isset( $rule_summary['fetched_at'] ) ? (int) $rule_summary['fetched_at'] : 0;
+		if ( '' === $rule_version || $rule_fetched <= 0 ) {
+			$rule_tile = array(
+				'state' => 'idle',
+				'value' => __( 'Built in', 'bulwarden' ),
+				'meta'  => __( 'No update received from your provider yet', 'bulwarden' ),
+			);
+		} else {
+			$rule_added     = isset( $rule_summary['added'] ) ? (int) $rule_summary['added'] : 0;
+			$rule_withdrawn = isset( $rule_summary['withdrawn'] ) ? (int) $rule_summary['withdrawn'] : 0;
+			$rule_extra     = array();
+			if ( $rule_added > 0 ) {
+				$rule_extra[] = sprintf(
+					/* translators: %s: number of extra signatures */
+					_n( '%s added', '%s added', $rule_added, 'bulwarden' ),
+					number_format_i18n( $rule_added )
+				);
+			}
+			if ( $rule_withdrawn > 0 ) {
+				$rule_extra[] = sprintf(
+					/* translators: %s: number of withdrawn signatures */
+					_n( '%s withdrawn', '%s withdrawn', $rule_withdrawn, 'bulwarden' ),
+					number_format_i18n( $rule_withdrawn )
+				);
+			}
+			$rule_tile = array(
+				'state' => 'ok',
+				'value' => sprintf(
+					/* translators: %s: human time difference, e.g. "2 hours" */
+					__( 'Updated %s ago', 'bulwarden' ),
+					human_time_diff( $rule_fetched, $now )
+				),
+				'meta'  => $rule_extra
+					? implode( ', ', $rule_extra )
+					: __( 'Matching your provider\'s current list', 'bulwarden' ),
+			);
+		}
+		$tiles[] = array_merge(
+			array(
+				'icon'  => 'dashicons-shield-alt',
+				'label' => __( 'Scan signatures', 'bulwarden' ),
+			),
+			$rule_tile
+		);
+
 		foreach ( $tiles as $tile ) :
 			?>
 			<div class="bulw-tile bulw-tile--<?php echo esc_attr( $tile['state'] ); ?>">
@@ -482,8 +534,25 @@ $severity_labels = array(
 										data-label-show="<?php esc_attr_e( 'Show', 'bulwarden' ); ?>"
 										data-label-hide="<?php esc_attr_e( 'Hide', 'bulwarden' ); ?>"><?php esc_html_e( 'Show', 'bulwarden' ); ?></button>
 								</div>
+								<?php
+								// Rendered hidden and filled in by JavaScript. Without JS it
+								// stays hidden and the field behaves exactly as it did — the
+								// right way round for a control whose only job is to *advise*.
+								// Nothing here is enforced: a backup passphrase is not a
+								// login, and a site owner locked out of their own backups by a
+								// policy they did not understand is a worse outcome than a
+								// weak one.
+								?>
+								<div class="bulw-strength" id="bulw-passphrase-strength" role="status" aria-live="polite" hidden>
+									<div class="bulw-strength__track"><span class="bulw-strength__fill"></span></div>
+									<p class="bulw-strength__text">
+										<span class="bulw-strength__label"></span>
+										<span class="bulw-strength__advice"></span>
+									</p>
+								</div>
 								<p class="bulw-help">
 									<?php esc_html_e( 'Stored only on this site and never sent anywhere — which is also why nobody, including your provider, can recover a backup without it.', 'bulwarden' ); ?>
+									<?php esc_html_e( 'Length beats punctuation: four unrelated words are far harder to break than a short password with symbols in it, and much easier to write down and keep somewhere safe.', 'bulwarden' ); ?>
 									<?php if ( $has_pass ) : ?>
 										<strong><?php esc_html_e( 'Changing it makes existing backups unreadable unless you keep the old one.', 'bulwarden' ); ?></strong>
 									<?php endif; ?>

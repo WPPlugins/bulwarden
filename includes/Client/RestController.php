@@ -25,6 +25,7 @@ namespace JGMaintenance\Client;
 use JGMaintenance\Backup\Backup_Manager;
 use JGMaintenance\Backup\Backup_Status;
 use JGMaintenance\Restore\Restore_Manager;
+use JGMaintenance\Scan\Config_Scanner;
 use JGMaintenance\Scan\File_Reader;
 use JGMaintenance\Scan\Scan_Manager;
 use JGMaintenance\Scan\Scan_Store;
@@ -200,6 +201,23 @@ class RestController {
 			)
 		);
 
+		// Its own route rather than an `action` parameter on POST /scan, which
+		// is where `/residue` puts the equivalent choice. The difference is what
+		// an *older* plugin does with it: `/residue`'s two actions shipped
+		// together, but a cancel sent to a plugin that predates this would be
+		// read as a trigger with no result_url — a 400 at best, and a fresh scan
+		// at worst. A separate route 404s instead, which the hub reports as
+		// "update the plugin on this site".
+		register_rest_route(
+			BULW_REST_NAMESPACE,
+			'/scan/cancel',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'callback'            => array( $this, 'scan_cancel' ),
+				'permission_callback' => $guard,
+			)
+		);
+
 		// POST, not GET, for one reason: the signature covers
 		// `METHOD\nROUTE\nTIMESTAMP\nNONCE\nBODY` and *not* the query string, so a
 		// `?path=` would be the only parameter in this API that travels outside
@@ -268,6 +286,19 @@ class RestController {
 						// anything it would have had to change.
 					),
 				),
+			)
+		);
+
+		// GET, unlike its neighbours: this takes no parameters at all. There is
+		// nothing to put in a body and nothing to travel outside the HMAC, so
+		// the reason `/file`, `/residue` and `/trace` are POSTs does not apply.
+		register_rest_route(
+			BULW_REST_NAMESPACE,
+			'/config',
+			array(
+				'methods'             => WP_REST_Server::READABLE,
+				'callback'            => array( $this, 'server_config' ),
+				'permission_callback' => $guard,
 			)
 		);
 
@@ -601,6 +632,56 @@ class RestController {
 			return new WP_REST_Response( Residue_Scanner::clean( is_array( $paths ) ? $paths : array() ) );
 		}
 		return new WP_REST_Response( Residue_Scanner::scan() );
+	}
+
+	/**
+	 * POST /scan/cancel — stop a scan that is part-way through.
+	 *
+	 * A full-site scan spans many cron ticks, and on a large or slow site one
+	 * can sit half-finished long enough that an agency wants it gone. Until this
+	 * existed the hub could mark its own row failed while the *site* went on
+	 * walking — and the next trigger would find a live run and be refused, so
+	 * "cancel and try again" was not something anybody could actually do.
+	 *
+	 * Always answers `200`, including when there was nothing running: two hub
+	 * workers racing on one button, and a scan that finished in the second
+	 * between the click and the request, are both ordinary, and a non-2xx would
+	 * be indistinguishable from the site being unreachable.
+	 *
+	 * @param WP_REST_Request $request Incoming request.
+	 * @return WP_REST_Response
+	 */
+	public function scan_cancel( WP_REST_Request $request ) {
+		unset( $request );
+		return new WP_REST_Response( Scan_Manager::cancel() );
+	}
+
+	/**
+	 * GET /config — the server-configuration files inside this WordPress tree.
+	 *
+	 * `.htaccess`, `php.ini` and `.user.ini` are the one part of an install that
+	 * changes what the *server* does rather than what WordPress does, which is
+	 * what makes them the quietest place on a compromised site to leave
+	 * something behind: nothing in wp-admin shows them, and the lines that
+	 * matter are not PHP, so the malware scanner walks past them.
+	 *
+	 * Returns the files *with their contents* as well as the findings. That is
+	 * the point rather than an excess: the hub keeps the history, and a history
+	 * of hashes answers "did it change" and never "what changed" — which is the
+	 * only half anybody can act on. These are small text files, bounded here at
+	 * 64 KB each and forty files.
+	 *
+	 * **Reported, never repaired.** Every directive this flags is also
+	 * something a host, a WAF plugin or a developer legitimately writes, and a
+	 * maintenance product that silently rewrote a customer's server
+	 * configuration would break sites in a way nobody could diagnose.
+	 *
+	 * @param WP_REST_Request $request Incoming request.
+	 * @return WP_REST_Response
+	 */
+	public function server_config( WP_REST_Request $request ) {
+		unset( $request );
+		return new WP_REST_Response( Config_Scanner::scan() );
 	}
 
 	/**

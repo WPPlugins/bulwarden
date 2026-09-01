@@ -34,6 +34,19 @@ class Scan_Manager {
 	/** WP-cron hook that advances a scan. */
 	const CRON_HOOK = 'bulw_run_scan';
 
+	/** Transient prefix marking a scan id that was cancelled. */
+	const CANCELLED_PREFIX = 'bulw_scan_cancelled_';
+
+	/**
+	 * How long that marker lives.
+	 *
+	 * Only has to outlive the cron ticks already queued when a cancel landed —
+	 * they reschedule five seconds apart — so an hour is generous. A permanent
+	 * record of "this scan was cancelled" belongs on the hub, which is the side
+	 * that has a row for it.
+	 */
+	const CANCELLED_TTL = 3600;
+
 	/**
 	 * Wall-clock seconds one tick may spend before saving state and rescheduling.
 	 * Kept well under a typical 60s max_execution_time / 30s FastCGI timeout.
@@ -51,11 +64,79 @@ class Scan_Manager {
 	 * @param int    $scan_id    Hub-side scan id (for reporting).
 	 */
 	public static function schedule( $result_url, $token, $scan_id = 0 ) {
+		// Refresh the signature table *here*, once, rather than inside `run()`:
+		// a scan spans several cron ticks, and a table that changed between two
+		// of them would produce one scan's findings from two different
+		// signature sets. A failed fetch is a no-op — the stored table keeps
+		// scanning, which is what makes a hub outage cost a scan nothing.
+		Rule_Sync::before_scan();
+
 		// A fresh trigger supersedes any half-finished run.
 		Scan_Store::clear_state();
 		Scan_Store::clear_verified_paths();
 		wp_schedule_single_event( time(), self::CRON_HOOK, array( $result_url, $token, (int) $scan_id ) );
 		spawn_cron();
+	}
+
+	/**
+	 * Stop a scan that is part-way through, and forget where it had got to.
+	 *
+	 * A full-site scan spans many cron ticks, and on a large or slow site one
+	 * can sit half-finished long enough that an agency wants it gone — a
+	 * migration started underneath it, a host throttling the walk, a run that
+	 * simply will not finish. Until now there was nothing to press: the hub
+	 * could mark its own row failed, but the *site* went on walking, and the
+	 * next trigger would find a live run and be refused.
+	 *
+	 * Three things, in this order and for this reason:
+	 *
+	 * 1. **The state goes first.** `run()` reads it at the top of every tick;
+	 *    with it gone, a tick already in flight starts a fresh run rather than
+	 *    resuming, and the unscheduled hook below means there is no next tick to
+	 *    do that. Unscheduling first would leave the state behind for the *next*
+	 *    scan to resume into, which is the one outcome worse than not cancelling.
+	 * 2. **Every queued tick is unscheduled**, whatever arguments it carries:
+	 *    `wp_clear_scheduled_hook` without them clears the lot, and a scan
+	 *    reschedules itself with the same three arguments each time, so there is
+	 *    never a tick worth keeping.
+	 * 3. **The last stored result is left alone.** Cancelling a scan is not
+	 *    discarding what the last completed one found, and `GET /jgm/v1/scan` is
+	 *    how a lost callback is reconciled — clearing it would turn a cancel into
+	 *    a quiet loss of the site's only stored security answer.
+	 *
+	 * Idempotent, and honest about it: cancelling a scan that is not running is
+	 * reported as `was_running => false` rather than as an error, because two
+	 * hub workers racing on one button, or a scan that finished in the second
+	 * between the click and the request, are both ordinary.
+	 *
+	 * @return array{cancelled:bool,was_running:bool}
+	 */
+	public static function cancel() {
+		$state       = Scan_Store::get_state();
+		$was_running = is_array( $state );
+
+		Scan_Store::clear_state();
+		Scan_Store::clear_verified_paths();
+		wp_clear_scheduled_hook( self::CRON_HOOK );
+
+		if ( $was_running && ! empty( $state['scan_id'] ) ) {
+			set_transient( self::CANCELLED_PREFIX . (int) $state['scan_id'], 1, self::CANCELLED_TTL );
+		}
+
+		if ( $was_running ) {
+			Audit_Log::record(
+				Audit_Log::SCAN_CANCELLED,
+				array(
+					'scan_id' => isset( $state['scan_id'] ) ? (int) $state['scan_id'] : 0,
+					'files'   => isset( $state['files_scanned'] ) ? (int) $state['files_scanned'] : 0,
+				)
+			);
+		}
+
+		return array(
+			'cancelled'   => true,
+			'was_running' => $was_running,
+		);
 	}
 
 	/**
@@ -76,8 +157,18 @@ class Scan_Manager {
 			$state = Scan_Store::get_state();
 			if ( ! is_array( $state ) || empty( $state['started_at'] )
 				|| ( time() - (int) $state['started_at'] ) > self::STATE_TTL ) {
+				// No state and a scan id already assigned means this run was
+				// cancelled between two ticks: `cancel()` cleared the state and
+				// unscheduled the queue, and a tick already in flight would
+				// otherwise land here and cheerfully start the whole walk again.
+				// A *fresh* trigger arrives with no state either, which is why
+				// the scan id is what tells the two apart.
+				if ( ! is_array( $state ) && $scan_id > 0 && self::was_cancelled( $scan_id ) ) {
+					return;
+				}
 				$state = self::initial_state();
 			}
+			$state['scan_id'] = (int) $scan_id;
 
 			$deadline = microtime( true ) + self::TIME_BUDGET;
 
@@ -125,6 +216,20 @@ class Scan_Manager {
 			);
 			Scan_Reporter::report_failure( $result_url, $token, $e->getMessage() );
 		}
+	}
+
+	/**
+	 * Whether this scan id was cancelled, rather than never started.
+	 *
+	 * A short-lived marker rather than a stored flag: it only has to outlive the
+	 * cron ticks already queued when the cancel landed, and a permanent record
+	 * of "scan 412 was cancelled" is the hub's to keep, not the site's.
+	 *
+	 * @param int $scan_id Hub-side scan id.
+	 * @return bool
+	 */
+	private static function was_cancelled( $scan_id ) {
+		return (bool) get_transient( self::CANCELLED_PREFIX . (int) $scan_id );
 	}
 
 	/**

@@ -1,0 +1,1116 @@
+# German translation for Bulwarden.
+# Copyright (C) 2026 Justin Gloeckl
+# This file is distributed under the GPL-2.0-or-later license.
+#
+# Formal register ("Sie"): these screens are read by the business whose site an
+# agency maintains, not by the agency. WordPress' own de_DE is informal, which
+# is why the identical catalogue also ships as de_DE_formal — the locale a
+# German business installation is usually set to.
+
+msgid ""
+msgstr ""
+"Project-Id-Version: Bulwarden 1.19.0\n"
+"Report-Msgid-Bugs-To: https://bulwarden.net\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Language: de\n"
+"Language-Team: Justin Gloeckl <hello@bulwarden.net>\n"
+"X-Domain: bulwarden\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+#: includes/Admin/Settings.php:124
+msgid "Settings"
+msgstr "Einstellungen"
+
+#: includes/Admin/Settings.php:177 includes/Admin/views/settings.php:571
+msgid "Remove this folder"
+msgstr "Diesen Ordner entfernen"
+
+#: includes/Admin/Settings.php:178 includes/Admin/views/settings.php:570
+msgid "Excluded folder, relative to the site root"
+msgstr "Ausgeschlossener Ordner, relativ zum Stammverzeichnis der Website"
+
+#: includes/Admin/Settings.php:179
+msgid "The run has finished — reload this page to bring the summary above up to date."
+msgstr "Der Durchlauf ist beendet — laden Sie diese Seite neu, um die Übersicht oben zu aktualisieren."
+
+#: includes/Admin/Settings.php:180
+msgid "Cancel the running backup? Progress so far will be discarded and its temporary files removed."
+msgstr "Laufendes Backup abbrechen? Der bisherige Fortschritt wird verworfen und die temporären Dateien werden entfernt."
+
+#: includes/Admin/Settings.php:181
+msgid "Regenerating will disconnect the hub using the current credentials. Continue?"
+msgstr "Beim Neuerzeugen verliert der Hub mit den aktuellen Zugangsdaten die Verbindung. Fortfahren?"
+
+#: includes/Admin/Settings.php:185
+msgid "Passphrase strength"
+msgstr "Passphrasen-Stärke"
+
+#: includes/Admin/Settings.php:186
+msgid "Very weak"
+msgstr "Sehr schwach"
+
+#: includes/Admin/Settings.php:187
+msgid "Weak"
+msgstr "Schwach"
+
+#: includes/Admin/Settings.php:188
+msgid "Fair"
+msgstr "Mittel"
+
+#: includes/Admin/Settings.php:189
+msgid "Good"
+msgstr "Gut"
+
+#: includes/Admin/Settings.php:190
+msgid "Strong"
+msgstr "Stark"
+
+#: includes/Admin/Settings.php:191
+msgid "Longer is what helps most — try four or five unrelated words."
+msgstr "Länge hilft am meisten — nehmen Sie vier oder fünf Wörter, die nichts miteinander zu tun haben."
+
+#: includes/Admin/Settings.php:192
+msgid "Mixing in a capital, a digit or a symbol adds a little more."
+msgstr "Ein Großbuchstabe, eine Ziffer oder ein Sonderzeichen bringen noch etwas dazu."
+
+#: includes/Admin/Settings.php:254
+msgid "Backup settings saved."
+msgstr "Backup-Einstellungen gespeichert."
+
+#: includes/Admin/Settings.php:255
+msgid "Backup started. It runs in the background — progress is shown below."
+msgstr "Backup gestartet. Es läuft im Hintergrund — der Fortschritt wird unten angezeigt."
+
+#: includes/Admin/Settings.php:256
+msgid "The backup could not be started. Check that this site is still connected to your provider, then try again."
+msgstr "Das Backup konnte nicht gestartet werden. Prüfen Sie, ob diese Website noch mit Ihrem Dienstleister verbunden ist, und versuchen Sie es erneut."
+
+#: includes/Admin/Settings.php:257
+msgid "Backup cancelled. Its temporary files have been removed and your provider has been told."
+msgstr "Backup abgebrochen. Die temporären Dateien wurden entfernt und Ihr Dienstleister wurde benachrichtigt."
+
+#: includes/Admin/Settings.php:258
+msgid "There was no backup running to cancel."
+msgstr "Es lief kein Backup, das abgebrochen werden konnte."
+
+#: includes/Admin/Settings.php:259
+msgid "Malware scan started. It runs across several scheduled ticks and can take a while on a large site."
+msgstr "Malware-Scan gestartet. Er läuft über mehrere geplante Durchläufe und kann bei einer großen Website eine Weile dauern."
+
+#: includes/Admin/Settings.php:260
+msgid "The scan could not be started. Check that this site is still connected to your provider, then try again."
+msgstr "Der Scan konnte nicht gestartet werden. Prüfen Sie, ob diese Website noch mit Ihrem Dienstleister verbunden ist, und versuchen Sie es erneut."
+
+#: includes/Admin/Settings.php:261
+msgid "New credentials generated. Hand the new connect string to your provider — the old one no longer works."
+msgstr "Neue Zugangsdaten erzeugt. Geben Sie Ihrem Dienstleister die neue Verbindungszeichenfolge — die alte funktioniert nicht mehr."
+
+#: includes/Admin/Settings.php:295
+msgid "Streaming (zlib)"
+msgstr "Streaming (zlib)"
+
+#: includes/Admin/Settings.php:299
+msgid "ZipArchive"
+msgstr "ZipArchive"
+
+#: includes/Admin/Settings.php:300
+msgid "Works, but rewrites the archive as it grows — slower on large sites than the zlib path."
+msgstr "Funktioniert, schreibt das Archiv aber bei jedem Zuwachs neu — bei großen Websites langsamer als der zlib-Weg."
+
+#: includes/Admin/Settings.php:303 includes/Admin/Settings.php:331
+msgid "Unavailable"
+msgstr "Nicht verfügbar"
+
+#: includes/Admin/Settings.php:304
+msgid "Neither zlib nor the zip extension is installed, so no archive can be built."
+msgstr "Weder zlib noch die zip-Erweiterung ist installiert, daher kann kein Archiv erstellt werden."
+
+#: includes/Admin/Settings.php:312
+msgid "Plugin version"
+msgstr "Plugin-Version"
+
+#: includes/Admin/Settings.php:318
+msgid "WordPress"
+msgstr "WordPress"
+
+#: includes/Admin/Settings.php:324
+msgid "PHP"
+msgstr "PHP"
+
+#: includes/Admin/Settings.php:326
+msgid "This plugin needs PHP 7.4 or newer."
+msgstr "Dieses Plugin benötigt PHP 7.4 oder neuer."
+
+#: includes/Admin/Settings.php:330
+msgid "Backup encryption"
+msgstr "Backup-Verschlüsselung"
+
+#: includes/Admin/Settings.php:331
+msgid "Available"
+msgstr "Verfügbar"
+
+#: includes/Admin/Settings.php:332
+msgid "The sodium extension is missing, so backups cannot be encrypted — and are therefore not taken."
+msgstr "Die sodium-Erweiterung fehlt, daher können Backups nicht verschlüsselt — und werden deshalb auch nicht erstellt."
+
+#: includes/Admin/Settings.php:336
+msgid "Archiving"
+msgstr "Archivierung"
+
+#: includes/Admin/Settings.php:342
+msgid "WP-Cron"
+msgstr "WP-Cron"
+
+#: includes/Admin/Settings.php:343
+msgid "Disabled"
+msgstr "Deaktiviert"
+
+#: includes/Admin/Settings.php:343
+msgid "Enabled"
+msgstr "Aktiviert"
+
+#: includes/Admin/Settings.php:344
+msgid "Backups and scans run as background tasks, so a real cron job must be calling wp-cron.php — otherwise they never start."
+msgstr "Backups und Scans laufen als Hintergrundaufgaben, daher muss ein echter Cronjob wp-cron.php aufrufen — sonst starten sie nie."
+
+#: includes/Admin/Settings.php:381 includes/Admin/Settings.php:566
+msgid "Insufficient permissions."
+msgstr "Unzureichende Berechtigungen."
+
+#: includes/Admin/Support_Card.php:164
+msgid "You are not allowed to do that."
+msgstr "Das dürfen Sie nicht."
+
+#: includes/Admin/Support_Card.php:201
+msgid "Your request has been sent to %s. Their team has been notified and will be in touch."
+msgstr "Ihre Anfrage wurde an %s gesendet. Das Team wurde benachrichtigt und meldet sich bei Ihnen."
+
+#: includes/Admin/Support_Card.php:211
+msgid "The request could not be sent."
+msgstr "Die Anfrage konnte nicht gesendet werden."
+
+#: includes/Admin/Support_Card.php:234
+msgid "%s — Support"
+msgstr "%s — Support"
+
+#: includes/Admin/Support_Card.php:97
+msgid "Send a help request to %s? Everyone on their team will be notified that this site needs attention."
+msgstr "Hilfeanfrage an %s senden? Alle im Team werden benachrichtigt, dass sich jemand um diese Website kümmern soll."
+
+#: includes/Admin/views/settings.php:104
+msgid "Connected to your provider"
+msgstr "Mit Ihrem Dienstleister verbunden"
+
+#: includes/Admin/views/settings.php:106
+msgid "Not connected yet"
+msgstr "Noch nicht verbunden"
+
+#: includes/Admin/views/settings.php:129
+msgid "Connect this site to your provider"
+msgstr "Diese Website mit Ihrem Dienstleister verbinden"
+
+#: includes/Admin/views/settings.php:130
+msgid "Copy the connect string and paste it into your provider’s “Connect a site” form. Nothing leaves this site until you do."
+msgstr "Kopieren Sie die Verbindungszeichenfolge und fügen Sie sie im Formular „Website verbinden“ Ihres Dienstleisters ein. Bis dahin verlässt nichts diese Website."
+
+#: includes/Admin/views/settings.php:131
+msgid "Paired. Your provider can now monitor this site and start backups and scans."
+msgstr "Verbunden. Ihr Dienstleister kann diese Website jetzt überwachen und Backups sowie Scans starten."
+
+#: includes/Admin/views/settings.php:133
+msgid "Get the connect string"
+msgstr "Verbindungszeichenfolge holen"
+
+#: includes/Admin/views/settings.php:136
+msgid "Set an encryption passphrase"
+msgstr "Verschlüsselungs-Passphrase festlegen"
+
+#: includes/Admin/views/settings.php:137
+msgid "Backups are encrypted on this server before they are uploaded. Your provider never sees the passphrase — and cannot restore without it."
+msgstr "Backups werden auf diesem Server verschlüsselt, bevor sie hochgeladen werden. Ihr Dienstleister sieht die Passphrase nie — und kann ohne sie nicht wiederherstellen."
+
+#: includes/Admin/views/settings.php:138
+msgid "Set. Backups are encrypted here before they leave the server."
+msgstr "Festgelegt. Backups werden hier verschlüsselt, bevor sie den Server verlassen."
+
+#: includes/Admin/views/settings.php:140
+msgid "Set the passphrase"
+msgstr "Passphrase festlegen"
+
+#: includes/Admin/views/settings.php:143
+msgid "Take the first backup"
+msgstr "Das erste Backup erstellen"
+
+#: includes/Admin/views/settings.php:144
+msgid "Run one now to confirm the whole chain works end to end, rather than finding out when you need it."
+msgstr "Führen Sie jetzt eines aus, um zu bestätigen, dass die ganze Kette funktioniert — statt es dann herauszufinden, wenn Sie es brauchen."
+
+#: includes/Admin/views/settings.php:145
+msgid "Done. This site has a backup stored with your provider."
+msgstr "Erledigt. Von dieser Website liegt ein Backup bei Ihrem Dienstleister."
+
+#: includes/Admin/views/settings.php:147
+msgid "Go to backups"
+msgstr "Zu den Backups"
+
+#: includes/Admin/views/settings.php:160
+msgid "Finish setting up"
+msgstr "Einrichtung abschließen"
+
+#: includes/Admin/views/settings.php:161
+msgid "Three steps, once. This panel disappears when they are done."
+msgstr "Drei Schritte, einmalig. Dieser Bereich verschwindet, wenn sie erledigt sind."
+
+#: includes/Admin/views/settings.php:192
+msgid "Status at a glance"
+msgstr "Status auf einen Blick"
+
+#: includes/Admin/views/settings.php:200 includes/Admin/views/settings.php:874
+msgid "Connection"
+msgstr "Verbindung"
+
+#: includes/Admin/views/settings.php:201
+msgid "Connected"
+msgstr "Verbunden"
+
+#: includes/Admin/views/settings.php:201
+msgid "Not paired"
+msgstr "Nicht verbunden"
+
+#: includes/Admin/views/settings.php:203
+msgid "Managed remotely"
+msgstr "Wird aus der Ferne betreut"
+
+#: includes/Admin/views/settings.php:204
+msgid "Waiting for a hub"
+msgstr "Wartet auf einen Hub"
+
+#: includes/Admin/views/settings.php:210 includes/Admin/views/settings.php:401
+msgid "Encryption"
+msgstr "Verschlüsselung"
+
+#: includes/Admin/views/settings.php:211
+msgid "Passphrase set"
+msgstr "Passphrase festgelegt"
+
+#: includes/Admin/views/settings.php:211
+msgid "No passphrase"
+msgstr "Keine Passphrase"
+
+#: includes/Admin/views/settings.php:213
+msgid "Held on this server only"
+msgstr "Nur auf diesem Server hinterlegt"
+
+#: includes/Admin/views/settings.php:214
+msgid "Required before a backup"
+msgstr "Vor einem Backup erforderlich"
+
+#: includes/Admin/views/settings.php:220
+msgid "Running now"
+msgstr "Läuft gerade"
+
+#: includes/Admin/views/settings.php:229 includes/Admin/views/settings.php:278 includes/Admin/views/settings.php:830
+msgid "%s ago"
+msgstr "vor %s"
+
+#: includes/Admin/views/settings.php:237 includes/Admin/views/settings.php:506
+msgid "None yet"
+msgstr "Noch keines"
+
+#: includes/Admin/views/settings.php:238
+msgid "Nothing stored to restore from"
+msgstr "Nichts gespeichert, woraus wiederhergestellt werden könnte"
+
+#: includes/Admin/views/settings.php:244
+msgid "Last backup"
+msgstr "Letztes Backup"
+
+#: includes/Admin/views/settings.php:252
+msgid "Scanning now"
+msgstr "Scannt gerade"
+
+#: includes/Admin/views/settings.php:253
+msgid "Running in the background"
+msgstr "Läuft im Hintergrund"
+
+#: includes/Admin/views/settings.php:260 includes/Admin/views/settings.php:658
+msgid "%s critical finding"
+msgid_plural "%s critical findings"
+msgstr[0] "%s kritischer Fund"
+msgstr[1] "%s kritische Funde"
+
+#: includes/Admin/views/settings.php:267 includes/Admin/views/settings.php:666
+msgid "%s warning"
+msgid_plural "%s warnings"
+msgstr[0] "%s Warnung"
+msgstr[1] "%s Warnungen"
+
+#: includes/Admin/views/settings.php:272
+msgid "Nothing found"
+msgstr "Nichts gefunden"
+
+#: includes/Admin/views/settings.php:286
+msgid "Never"
+msgstr "Nie"
+
+#: includes/Admin/views/settings.php:287
+msgid "This site has not been scanned"
+msgstr "Diese Website wurde noch nicht gescannt"
+
+#: includes/Admin/views/settings.php:293 includes/Admin/views/settings.php:599
+msgid "Malware scan"
+msgstr "Malware-Scan"
+
+#: includes/Admin/views/settings.php:308
+msgid "Built in"
+msgstr "Eingebaut"
+
+#: includes/Admin/views/settings.php:309
+msgid "No update received from your provider yet"
+msgstr "Noch keine Aktualisierung von Ihrem Dienstleister erhalten"
+
+#: includes/Admin/views/settings.php:318
+msgid "%s added"
+msgid_plural "%s added"
+msgstr[0] "%s hinzugefügt"
+msgstr[1] "%s hinzugefügt"
+
+#: includes/Admin/views/settings.php:325
+msgid "%s withdrawn"
+msgid_plural "%s withdrawn"
+msgstr[0] "%s zurückgezogen"
+msgstr[1] "%s zurückgezogen"
+
+#: includes/Admin/views/settings.php:333
+msgid "Updated %s ago"
+msgstr "Aktualisiert vor %s"
+
+#: includes/Admin/views/settings.php:338
+msgid "Matching your provider's current list"
+msgstr "Stimmt mit der aktuellen Liste Ihres Dienstleisters überein"
+
+#: includes/Admin/views/settings.php:344
+msgid "Scan signatures"
+msgstr "Scan-Signaturen"
+
+#: includes/Admin/views/settings.php:366
+msgid "Backups"
+msgstr "Backups"
+
+#: includes/Admin/views/settings.php:367
+msgid "A full copy of the database and every file, encrypted here before it is uploaded."
+msgstr "Eine vollständige Kopie der Datenbank und aller Dateien, hier verschlüsselt, bevor sie hochgeladen wird."
+
+#: includes/Admin/views/settings.php:374
+msgid "Back up now"
+msgstr "Jetzt sichern"
+
+#: includes/Admin/views/settings.php:386
+msgid "Backups are uploaded to your provider, so this site has to be paired first."
+msgstr "Backups werden zu Ihrem Dienstleister hochgeladen, daher muss diese Website zuerst verbunden sein."
+
+#: includes/Admin/views/settings.php:387 includes/Admin/views/settings.php:619
+msgid "Connect this site"
+msgstr "Diese Website verbinden"
+
+#: includes/Admin/views/settings.php:393
+msgid "Set an encryption passphrase below before running a backup — it is what makes the uploaded copy readable only by you."
+msgstr "Legen Sie unten eine Verschlüsselungs-Passphrase fest, bevor Sie ein Backup starten — sie sorgt dafür, dass nur Sie die hochgeladene Kopie lesen können."
+
+#: includes/Admin/views/settings.php:399
+msgid "Database"
+msgstr "Datenbank"
+
+#: includes/Admin/views/settings.php:400
+msgid "Files"
+msgstr "Dateien"
+
+#: includes/Admin/views/settings.php:402
+msgid "Upload"
+msgstr "Upload"
+
+#: includes/Admin/views/settings.php:479
+msgid "Cancel backup"
+msgstr "Backup abbrechen"
+
+#: includes/Admin/views/settings.php:482
+msgid "Run log"
+msgstr "Protokoll des Durchlaufs"
+
+#: includes/Admin/views/settings.php:483
+msgid "Nothing logged for this run."
+msgstr "Für diesen Durchlauf wurde nichts protokolliert."
+
+#: includes/Admin/views/settings.php:491
+msgid "Last successful backup"
+msgstr "Letztes erfolgreiches Backup"
+
+#: includes/Admin/views/settings.php:498
+msgid "%1$s ago · %2$s"
+msgstr "vor %1$s · %2$s"
+
+#: includes/Admin/views/settings.php:511
+msgid "Where it goes"
+msgstr "Wohin es geht"
+
+#: includes/Admin/views/settings.php:514 includes/Admin/views/settings.php:936
+msgid "Your provider"
+msgstr "Ihr Dienstleister"
+
+#: includes/Admin/views/settings.php:517
+msgid "Nowhere yet — this site is not paired"
+msgstr "Noch nirgendwohin — diese Website ist nicht verbunden"
+
+#: includes/Admin/views/settings.php:528
+msgid "Encryption passphrase"
+msgstr "Verschlüsselungs-Passphrase"
+
+#: includes/Admin/views/settings.php:532
+msgid "•••••••• — set, leave blank to keep"
+msgstr "•••••••• — festgelegt, zum Beibehalten leer lassen"
+
+#: includes/Admin/views/settings.php:532
+msgid "Enter a strong passphrase"
+msgstr "Geben Sie eine starke Passphrase ein"
+
+#: includes/Admin/views/settings.php:534 includes/Admin/views/settings.php:535 includes/Admin/views/settings.php:911 includes/Admin/views/settings.php:912
+msgid "Show"
+msgstr "Anzeigen"
+
+#: includes/Admin/views/settings.php:535 includes/Admin/views/settings.php:912
+msgid "Hide"
+msgstr "Verbergen"
+
+#: includes/Admin/views/settings.php:554
+msgid "Stored only on this site and never sent anywhere — which is also why nobody, including your provider, can recover a backup without it."
+msgstr "Wird nur auf dieser Website gespeichert und nirgendwohin gesendet — deshalb kann auch niemand, Ihr Dienstleister eingeschlossen, ohne sie ein Backup wiederherstellen."
+
+#: includes/Admin/views/settings.php:555
+msgid "Length beats punctuation: four unrelated words are far harder to break than a short password with symbols in it, and much easier to write down and keep somewhere safe."
+msgstr "Länge schlägt Sonderzeichen: vier Wörter ohne Zusammenhang sind weit schwerer zu knacken als ein kurzes Passwort mit Symbolen — und viel leichter aufzuschreiben und sicher zu verwahren."
+
+#: includes/Admin/views/settings.php:557
+msgid "Changing it makes existing backups unreadable unless you keep the old one."
+msgstr "Eine Änderung macht bestehende Backups unlesbar, sofern Sie die alte nicht aufbewahren."
+
+#: includes/Admin/views/settings.php:564
+msgid "Excluded folders"
+msgstr "Ausgeschlossene Ordner"
+
+#: includes/Admin/views/settings.php:578
+msgid "Add a folder"
+msgstr "Ordner hinzufügen"
+
+#: includes/Admin/views/settings.php:580
+msgid "Paths relative to the site root, usually caches and other backup plugins’ archives. Everything here — including the pre-filled defaults — can be edited or removed."
+msgstr "Pfade relativ zum Stammverzeichnis der Website, meist Caches und Archive anderer Backup-Plugins. Alles hier — auch die vorausgefüllten Vorgaben — lässt sich ändern oder entfernen."
+
+#: includes/Admin/views/settings.php:582
+msgid "Always excluded:"
+msgstr "Immer ausgeschlossen:"
+
+#: includes/Admin/views/settings.php:590
+msgid "Save backup settings"
+msgstr "Backup-Einstellungen speichern"
+
+#: includes/Admin/views/settings.php:600
+msgid "Checks WordPress and WordPress.org plugins against their published files, then reads the rest of the site for known malware patterns."
+msgstr "Vergleicht WordPress und Plugins von WordPress.org mit ihren veröffentlichten Dateien und durchsucht anschließend den Rest der Website nach bekannten Malware-Mustern."
+
+#: includes/Admin/views/settings.php:607
+msgid "Scan now"
+msgstr "Jetzt scannen"
+
+#: includes/Admin/views/settings.php:618
+msgid "Scan results are reported to your provider, so this site has to be paired first."
+msgstr "Scan-Ergebnisse werden an Ihren Dienstleister gemeldet, daher muss diese Website zuerst verbunden sein."
+
+#: includes/Admin/views/settings.php:628
+msgid "Scanning…"
+msgstr "Scannt …"
+
+#: includes/Admin/views/settings.php:634
+msgid "Verifying core and plugin files"
+msgstr "Prüft Kern- und Plugin-Dateien"
+
+#: includes/Admin/views/settings.php:637
+msgid "%s files read so far"
+msgstr "Bisher %s Dateien gelesen"
+
+#: includes/Admin/views/settings.php:64
+msgid "Critical"
+msgstr "Kritisch"
+
+#: includes/Admin/views/settings.php:644
+msgid "A full-site walk outlives a single page request, so the scan runs across several scheduled ticks. Reload this page for progress."
+msgstr "Ein Durchlauf über die ganze Website dauert länger als ein einzelner Seitenaufruf, daher läuft der Scan über mehrere geplante Durchläufe. Laden Sie diese Seite neu, um den Fortschritt zu sehen."
+
+#: includes/Admin/views/settings.php:65
+msgid "Warning"
+msgstr "Warnung"
+
+#: includes/Admin/views/settings.php:66
+msgid "Notice"
+msgstr "Hinweis"
+
+#: includes/Admin/views/settings.php:671
+msgid "Nothing suspicious found"
+msgstr "Nichts Verdächtiges gefunden"
+
+#: includes/Admin/views/settings.php:680
+msgid "Scanned %1$s ago · %2$s files read · %3$s verified against WordPress.org"
+msgstr "Gescannt vor %1$s · %2$s Dateien gelesen · %3$s gegen WordPress.org geprüft"
+
+#: includes/Admin/views/settings.php:700
+msgid "%s plugin or theme publishes no checksums, so its files could not be compared against an original. That is normal for premium and bespoke code — it is reported so coverage is stated honestly, not because anything is wrong."
+msgid_plural "%s plugins or themes publish no checksums, so their files could not be compared against an original. That is normal for premium and bespoke code — it is reported so coverage is stated honestly, not because anything is wrong."
+msgstr[0] "%s Plugin oder Theme veröffentlicht keine Prüfsummen, daher konnten seine Dateien nicht mit einem Original verglichen werden. Bei kostenpflichtigem und maßgeschneidertem Code ist das normal — es wird gemeldet, damit die Abdeckung ehrlich benannt ist, nicht weil etwas nicht stimmt."
+msgstr[1] "%s Plugins oder Themes veröffentlichen keine Prüfsummen, daher konnten ihre Dateien nicht mit einem Original verglichen werden. Bei kostenpflichtigem und maßgeschneidertem Code ist das normal — es wird gemeldet, damit die Abdeckung ehrlich benannt ist, nicht weil etwas nicht stimmt."
+
+#: includes/Admin/views/settings.php:739
+msgid "What was found (%s category)"
+msgid_plural "What was found (%s categories)"
+msgstr[0] "Was gefunden wurde (%s Kategorie)"
+msgstr[1] "Was gefunden wurde (%s Kategorien)"
+
+#: includes/Admin/views/settings.php:765
+msgid "…and %s more file"
+msgid_plural "…and %s more files"
+msgstr[0] "… und %s weitere Datei"
+msgstr[1] "… und %s weitere Dateien"
+
+#: includes/Admin/views/settings.php:776
+msgid "A file that no longer matches its published release is a fact, not a verdict — a caching plugin rewriting a stylesheet looks the same here as code someone added. Your provider’s dashboard shows the actual differences."
+msgstr "Dass eine Datei nicht mehr zu ihrer veröffentlichten Fassung passt, ist eine Feststellung, kein Urteil — ein Caching-Plugin, das ein Stylesheet neu schreibt, sieht hier genauso aus wie hinzugefügter Code. Das Dashboard Ihres Dienstleisters zeigt die tatsächlichen Unterschiede."
+
+#: includes/Admin/views/settings.php:780
+msgid "This site has not been scanned yet."
+msgstr "Diese Website wurde noch nicht gescannt."
+
+#: includes/Admin/views/settings.php:788
+msgid "Activity log"
+msgstr "Aktivitätsprotokoll"
+
+#: includes/Admin/views/settings.php:789
+msgid "Everything this plugin did or was asked to do on this site, kept locally."
+msgstr "Alles, was dieses Plugin auf dieser Website getan hat oder tun sollte — lokal gespeichert."
+
+#: includes/Admin/views/settings.php:795
+msgid "Nothing recorded yet."
+msgstr "Noch nichts aufgezeichnet."
+
+#: includes/Admin/views/settings.php:800
+msgid "When"
+msgstr "Wann"
+
+#: includes/Admin/views/settings.php:801
+msgid "Action"
+msgstr "Aktion"
+
+#: includes/Admin/views/settings.php:802
+msgid "By"
+msgstr "Von"
+
+#: includes/Admin/views/settings.php:803
+msgid "Details"
+msgstr "Details"
+
+#: includes/Admin/views/settings.php:83
+msgid "Protecting %1$s · version %2$s"
+msgstr "Schützt %1$s · Version %2$s"
+
+#: includes/Admin/views/settings.php:875
+msgid "How your provider proves it is allowed to manage this site."
+msgstr "Womit Ihr Dienstleister nachweist, dass er diese Website verwalten darf."
+
+#: includes/Admin/views/settings.php:881
+msgid "Connect string"
+msgstr "Verbindungszeichenfolge"
+
+#: includes/Admin/views/settings.php:886 includes/Admin/views/settings.php:901 includes/Admin/views/settings.php:914
+msgid "Copied"
+msgstr "Kopiert"
+
+#: includes/Admin/views/settings.php:886 includes/Admin/views/settings.php:901 includes/Admin/views/settings.php:914
+msgid "Copy"
+msgstr "Kopieren"
+
+#: includes/Admin/views/settings.php:888
+msgid "Paste this one value into your provider’s “Connect a site” form and every field fills itself in."
+msgstr "Fügen Sie diesen einen Wert im Formular „Website verbinden“ Ihres Dienstleisters ein — alle Felder füllen sich von selbst."
+
+#: includes/Admin/views/settings.php:894
+msgid "Enter the credentials by hand instead"
+msgstr "Zugangsdaten stattdessen von Hand eingeben"
+
+#: includes/Admin/views/settings.php:896
+msgid "API key"
+msgstr "API-Schlüssel"
+
+#: includes/Admin/views/settings.php:906
+msgid "Secret"
+msgstr "Geheimnis"
+
+#: includes/Admin/views/settings.php:916
+msgid "Treat the secret like a password: it is what signs every request between this site and your provider."
+msgstr "Behandeln Sie das Geheimnis wie ein Passwort: damit wird jede Anfrage zwischen dieser Website und Ihrem Dienstleister signiert."
+
+#: includes/Admin/views/settings.php:922
+msgid "Regenerating issues a new key and secret. Anyone holding the old pair — including your provider — is disconnected until you hand over the new connect string."
+msgstr "Beim Neuerzeugen entstehen ein neuer Schlüssel und ein neues Geheimnis. Wer das alte Paar hat — auch Ihr Dienstleister — ist getrennt, bis Sie die neue Verbindungszeichenfolge übergeben."
+
+#: includes/Admin/views/settings.php:926
+msgid "Regenerate credentials"
+msgstr "Zugangsdaten neu erzeugen"
+
+#: includes/Admin/views/settings.php:937
+msgid "Sent by the hub that manages this site. Read-only here."
+msgstr "Vom Hub gesendet, der diese Website verwaltet. Hier nur lesbar."
+
+#: includes/Admin/views/settings.php:943
+msgid "Provider logo"
+msgstr "Logo des Dienstleisters"
+
+#: includes/Admin/views/settings.php:964
+msgid "Your provider has turned off the Support widget on this site’s dashboard."
+msgstr "Ihr Dienstleister hat das Support-Widget im Dashboard dieser Website ausgeschaltet."
+
+#: includes/Admin/views/settings.php:974
+msgid "This server"
+msgstr "Dieser Server"
+
+#: includes/Admin/views/settings.php:975
+msgid "What backups and scans have to work with here."
+msgstr "Womit Backups und Scans hier arbeiten müssen."
+
+#: includes/Admin/views/settings.php:99
+msgid "Connected to %s"
+msgstr "Verbunden mit %s"
+
+#: includes/Admin/views/support-card.php:117
+msgid "Email:"
+msgstr "E-Mail:"
+
+#: includes/Admin/views/support-card.php:133
+msgid "Phone:"
+msgstr "Telefon:"
+
+#: includes/Admin/views/support-card.php:140
+msgid "Support contact details have not been set up yet. Check back soon."
+msgstr "Die Support-Kontaktdaten wurden noch nicht hinterlegt. Schauen Sie bald wieder vorbei."
+
+#: includes/Admin/views/support-card.php:47
+msgid "This site is maintained by %s."
+msgstr "Diese Website wird von %s betreut."
+
+#: includes/Admin/views/support-card.php:58
+msgid "Contact support"
+msgstr "Support kontaktieren"
+
+#: includes/Admin/views/support-card.php:80
+msgid "What do you need help with? (optional)"
+msgstr "Wobei brauchen Sie Hilfe? (optional)"
+
+#: includes/Admin/views/support-card.php:88
+msgid "Optional: what is going wrong?"
+msgstr "Optional: Was funktioniert nicht?"
+
+#: includes/Admin/views/support-card.php:90
+msgid "Request help"
+msgstr "Hilfe anfordern"
+
+#: includes/Admin/views/support-card.php:98
+msgid "A request was just sent — you can send another in %d minute."
+msgid_plural "A request was just sent — you can send another in %d minutes."
+msgstr[0] "Gerade wurde eine Anfrage gesendet — in %d Minute können Sie eine weitere senden."
+msgstr[1] "Gerade wurde eine Anfrage gesendet — in %d Minuten können Sie eine weitere senden."
+
+#: includes/Backup/Backup_Manager.php:110
+msgid "The hub did not accept the backup request."
+msgstr "Der Hub hat die Backup-Anfrage nicht angenommen."
+
+#: includes/Backup/Backup_Manager.php:119 includes/Backup/Backup_Manager.php:70
+msgid "A backup is already running on this site."
+msgstr "Auf dieser Website läuft bereits ein Backup."
+
+#: includes/Backup/Backup_Manager.php:78
+msgid "This site is not connected to a hub yet, so it cannot start a backup. Connect it in the hub first."
+msgstr "Diese Website ist noch mit keinem Hub verbunden und kann daher kein Backup starten. Verbinden Sie sie zuerst im Hub."
+
+#: includes/Backup/Backup_Manager.php:81 includes/Scan/Scan_Reporter.php:97 includes/Support/Help_Request.php:89
+msgid "Client credentials are missing."
+msgstr "Die Client-Zugangsdaten fehlen."
+
+#: includes/Backup/Backup_Status.php:163
+msgid "Cancelled by admin."
+msgstr "Von der Administration abgebrochen."
+
+#: includes/Backup/Backup_Status.php:248
+msgid "Starting…"
+msgstr "Startet …"
+
+#: includes/Backup/Backup_Status.php:249
+msgid "Dumping the database…"
+msgstr "Datenbank wird exportiert …"
+
+#: includes/Backup/Backup_Status.php:250
+msgid "Archiving files…"
+msgstr "Dateien werden archiviert …"
+
+#: includes/Backup/Backup_Status.php:251
+msgid "Encrypting…"
+msgstr "Wird verschlüsselt …"
+
+#: includes/Backup/Backup_Status.php:252
+msgid "Uploading to your provider…"
+msgstr "Wird zu Ihrem Dienstleister hochgeladen …"
+
+#: includes/Backup/Backup_Status.php:253
+msgid "Completed"
+msgstr "Abgeschlossen"
+
+#: includes/Backup/Backup_Status.php:254
+msgid "Failed"
+msgstr "Fehlgeschlagen"
+
+#: includes/Backup/Backup_Status.php:255
+msgid "Cancelled"
+msgstr "Abgebrochen"
+
+#: includes/Client/Auth.php:66
+msgid "Client is not provisioned."
+msgstr "Der Client ist nicht eingerichtet."
+
+#: includes/Client/Auth.php:75
+msgid "Missing authentication headers."
+msgstr "Authentifizierungs-Header fehlen."
+
+#: includes/Client/Auth.php:81
+msgid "Malformed request nonce."
+msgstr "Fehlerhafte Nonce in der Anfrage."
+
+#: includes/Client/Auth.php:85
+msgid "Unknown API key."
+msgstr "Unbekannter API-Schlüssel."
+
+#: includes/Client/Auth.php:89
+msgid "Request timestamp outside allowed window."
+msgstr "Zeitstempel der Anfrage außerhalb des zulässigen Zeitfensters."
+
+#: includes/Client/Auth.php:95
+msgid "Invalid request signature."
+msgstr "Ungültige Signatur der Anfrage."
+
+#: includes/Client/Auth.php:99
+msgid "Request has already been used."
+msgstr "Die Anfrage wurde bereits verwendet."
+
+#: includes/Client/Mail_Monitor.php:283
+msgid "SMTP"
+msgstr "SMTP"
+
+#: includes/Client/Mail_Monitor.php:285
+msgid "sendmail"
+msgstr "sendmail"
+
+#: includes/Client/Mail_Monitor.php:287
+msgid "PHP's mail() function"
+msgstr "PHPs mail()-Funktion"
+
+#: includes/Client/RestController.php:120
+msgid "Plugin files or theme stylesheets to update. Ignored for core."
+msgstr "Zu aktualisierende Plugin-Dateien oder Theme-Stylesheets. Für den Kern ohne Wirkung."
+
+#: includes/Client/RestController.php:282
+msgid "For action=clean: the paths to delete. Only paths the last scan reported are accepted."
+msgstr "Für action=clean: die zu löschenden Pfade. Es werden nur Pfade akzeptiert, die der letzte Scan gemeldet hat."
+
+#: includes/Client/RestController.php:320
+msgid "Site-relative path to render, e.g. \"/\"."
+msgstr "Zu rendernder Pfad relativ zur Website, z. B. „/“."
+
+#: includes/Client/Security_Scanner.php:100
+msgid "In-dashboard file editor is disabled."
+msgstr "Der Datei-Editor im Dashboard ist deaktiviert."
+
+#: includes/Client/Security_Scanner.php:101
+msgid "In-dashboard file editor is enabled (DISALLOW_FILE_EDIT not set)."
+msgstr "Der Datei-Editor im Dashboard ist aktiviert (DISALLOW_FILE_EDIT nicht gesetzt)."
+
+#: includes/Client/Security_Scanner.php:112
+msgid "A user named \"admin\" exists."
+msgstr "Es gibt einen Benutzer namens „admin“."
+
+#: includes/Client/Security_Scanner.php:113
+msgid "No default \"admin\" username."
+msgstr "Kein Standard-Benutzername „admin“."
+
+#: includes/Client/Security_Scanner.php:135
+msgid "Directory listing appears enabled for wp-includes."
+msgstr "Für wp-includes scheint die Verzeichnisauflistung aktiviert zu sein."
+
+#: includes/Client/Security_Scanner.php:136
+msgid "Directory listing is not exposed."
+msgstr "Die Verzeichnisauflistung ist nicht öffentlich."
+
+#: includes/Client/Security_Scanner.php:147
+msgid "PHP %s is current."
+msgstr "PHP %s ist aktuell."
+
+#: includes/Client/Security_Scanner.php:148
+msgid "PHP %s is outdated and may be unsupported."
+msgstr "PHP %s ist veraltet und wird möglicherweise nicht mehr unterstützt."
+
+#: includes/Client/Security_Scanner.php:161
+msgid "WordPress core update is available."
+msgstr "Für den WordPress-Kern liegt eine Aktualisierung vor."
+
+#: includes/Client/Security_Scanner.php:162
+msgid "WordPress core is up to date."
+msgstr "Der WordPress-Kern ist aktuell."
+
+#: includes/Client/Security_Scanner.php:176
+msgid "XML-RPC is enabled (a common brute-force and DDoS vector)."
+msgstr "XML-RPC ist aktiviert (ein verbreiteter Angriffspunkt für Brute-Force und DDoS)."
+
+#: includes/Client/Security_Scanner.php:177
+msgid "XML-RPC is disabled."
+msgstr "XML-RPC ist deaktiviert."
+
+#: includes/Client/Security_Scanner.php:188
+msgid "Database uses the default \"wp_\" table prefix."
+msgstr "Die Datenbank verwendet das Standard-Tabellenpräfix „wp_“."
+
+#: includes/Client/Security_Scanner.php:189
+msgid "Database uses a custom table prefix."
+msgstr "Die Datenbank verwendet ein eigenes Tabellenpräfix."
+
+#: includes/Client/Security_Scanner.php:200
+msgid "Admin and login pages are forced over HTTPS."
+msgstr "Administration und Anmeldung werden über HTTPS erzwungen."
+
+#: includes/Client/Security_Scanner.php:201
+msgid "Admin/login is not forced over HTTPS (FORCE_SSL_ADMIN not set)."
+msgstr "Administration und Anmeldung werden nicht über HTTPS erzwungen (FORCE_SSL_ADMIN nicht gesetzt)."
+
+#: includes/Client/Security_Scanner.php:214
+msgid "WordPress security keys/salts are missing or use placeholder values."
+msgstr "Die WordPress-Sicherheitsschlüssel bzw. -Salts fehlen oder enthalten noch Platzhalterwerte."
+
+#: includes/Client/Security_Scanner.php:217
+msgid "WordPress security keys/salts are configured."
+msgstr "Die WordPress-Sicherheitsschlüssel bzw. -Salts sind konfiguriert."
+
+#: includes/Client/Security_Scanner.php:227
+msgid "Open user registration is disabled."
+msgstr "Die offene Benutzerregistrierung ist deaktiviert."
+
+#: includes/Client/Security_Scanner.php:231
+msgid "Open registration is enabled and new users default to Administrator."
+msgstr "Die offene Registrierung ist aktiviert und neue Benutzer werden standardmäßig Administratoren."
+
+#: includes/Client/Security_Scanner.php:232
+msgid "Open user registration is enabled."
+msgstr "Die offene Benutzerregistrierung ist aktiviert."
+
+#: includes/Client/Security_Scanner.php:252 includes/Client/Security_Scanner.php:258
+msgid "Public user listing via the REST API is restricted."
+msgstr "Die öffentliche Benutzerliste über die REST-API ist eingeschränkt."
+
+#: includes/Client/Security_Scanner.php:257
+msgid "Usernames are enumerable via the public REST API (wp/v2/users)."
+msgstr "Benutzernamen lassen sich über die öffentliche REST-API auflisten (wp/v2/users)."
+
+#: includes/Client/Security_Scanner.php:76
+msgid "Site is served over HTTPS."
+msgstr "Die Website wird über HTTPS ausgeliefert."
+
+#: includes/Client/Security_Scanner.php:77
+msgid "Site is not served over HTTPS."
+msgstr "Die Website wird nicht über HTTPS ausgeliefert."
+
+#: includes/Client/Security_Scanner.php:88
+msgid "Debug output may be displayed publicly (WP_DEBUG_DISPLAY)."
+msgstr "Debug-Ausgaben können öffentlich sichtbar sein (WP_DEBUG_DISPLAY)."
+
+#: includes/Client/Security_Scanner.php:89
+msgid "Debug output is not displayed publicly."
+msgstr "Debug-Ausgaben werden nicht öffentlich angezeigt."
+
+#: includes/Client/Update_Manager.php:105
+msgid "Bulwarden: direct filesystem access is required for remote updates."
+msgstr "Bulwarden: Für Aktualisierungen aus der Ferne ist direkter Dateisystemzugriff erforderlich."
+
+#: includes/Client/Update_Manager.php:204
+msgid "Update failed."
+msgstr "Aktualisierung fehlgeschlagen."
+
+#: includes/Scan/File_Reader.php:116 includes/Support/Residue_Scanner.php:641
+msgid "That path resolves outside this site."
+msgstr "Dieser Pfad liegt außerhalb dieser Website."
+
+#: includes/Scan/File_Reader.php:120
+msgid "That path is not a regular file."
+msgstr "Dieser Pfad ist keine gewöhnliche Datei."
+
+#: includes/Scan/File_Reader.php:129
+msgid "That file is %1$d bytes; the limit is %2$d."
+msgstr "Diese Datei hat %1$d Bytes; die Grenze liegt bei %2$d."
+
+#: includes/Scan/File_Reader.php:143
+msgid "That file could not be read."
+msgstr "Diese Datei konnte nicht gelesen werden."
+
+#: includes/Scan/File_Reader.php:83
+msgid "No usable file path was given."
+msgstr "Es wurde kein brauchbarer Dateipfad angegeben."
+
+#: includes/Scan/File_Reader.php:87
+msgid "That file is never readable."
+msgstr "Diese Datei ist grundsätzlich nicht lesbar."
+
+#: includes/Scan/File_Reader.php:93
+msgid "That file is not among the findings of the last scan."
+msgstr "Diese Datei gehört nicht zu den Funden des letzten Scans."
+
+#: includes/Scan/Rule_Sync.php:155
+msgid "This site is not connected to a hub."
+msgstr "Diese Website ist mit keinem Hub verbunden."
+
+#: includes/Scan/Rule_Sync.php:190
+msgid "The hub answered %d."
+msgstr "Der Hub hat mit %d geantwortet."
+
+#: includes/Scan/Rule_Sync.php:193
+msgid "The signature table was larger than this site will store."
+msgstr "Die Signaturtabelle war größer, als diese Website speichert."
+
+#: includes/Scan/Rule_Sync.php:198
+msgid "The hub sent a signature table this site could not read."
+msgstr "Der Hub hat eine Signaturtabelle gesendet, die diese Website nicht lesen konnte."
+
+#: includes/Scan/Scan_Reporter.php:125
+msgid "The hub did not accept the scan request."
+msgstr "Der Hub hat die Scan-Anfrage nicht angenommen."
+
+#: includes/Scan/Scan_Reporter.php:94
+msgid "This site is not connected to a hub yet, so it cannot start a scan. Connect it in the hub first."
+msgstr "Diese Website ist noch mit keinem Hub verbunden und kann daher keinen Scan starten. Verbinden Sie sie zuerst im Hub."
+
+#: includes/Support/Help_Request.php:103
+msgid "The request could not be prepared."
+msgstr "Die Anfrage konnte nicht vorbereitet werden."
+
+#: includes/Support/Help_Request.php:146
+msgid "The maintenance hub did not accept the request. Please contact your provider directly."
+msgstr "Der Wartungs-Hub hat die Anfrage nicht angenommen. Bitte wenden Sie sich direkt an Ihren Dienstleister."
+
+#: includes/Support/Help_Request.php:74
+msgid "Your maintenance provider has turned this off. Contact them directly instead."
+msgstr "Ihr Wartungsdienstleister hat dies ausgeschaltet. Wenden Sie sich stattdessen direkt an ihn."
+
+#: includes/Support/Help_Request.php:85
+msgid "This site is not connected to a maintenance hub yet, so there is nobody to send the request to."
+msgstr "Diese Website ist noch mit keinem Wartungs-Hub verbunden, daher gibt es niemanden, an den die Anfrage gehen könnte."
+
+#: includes/Support/Help_Request.php:96
+msgid "A help request from this site was sent a moment ago. Your provider already has it — please give them a little time to reply."
+msgstr "Von dieser Website wurde gerade eben eine Hilfeanfrage gesendet. Ihr Dienstleister hat sie bereits — geben Sie ihm bitte etwas Zeit für die Antwort."
+
+#: includes/Support/Residue_Scanner.php:173
+msgid "Not among the leftovers found by the last scan."
+msgstr "Gehört nicht zu den Rückständen, die der letzte Scan gefunden hat."
+
+#: includes/Support/Residue_Scanner.php:255
+msgid "A copy of wp-config.php"
+msgstr "Eine Kopie von wp-config.php"
+
+#: includes/Support/Residue_Scanner.php:256
+msgid "The web server serves this as plain text, so the database password, the salts and the table prefix in it are readable by anyone who requests the URL. Delete it."
+msgstr "Der Webserver liefert diese Datei als reinen Text aus, daher kann jeder, der die URL aufruft, das Datenbankpasswort, die Salts und das Tabellenpräfix darin lesen. Löschen Sie sie."
+
+#: includes/Support/Residue_Scanner.php:286
+msgid "A database dump left in a public folder"
+msgstr "Ein Datenbank-Export in einem öffentlichen Ordner"
+
+#: includes/Support/Residue_Scanner.php:287
+msgid "This is the whole database as a downloadable file: every user record, every password hash and every stored key. Move it off the server or delete it."
+msgstr "Das ist die gesamte Datenbank als herunterladbare Datei: jeder Benutzerdatensatz, jeder Passwort-Hash und jeder gespeicherte Schlüssel. Verschieben Sie sie vom Server oder löschen Sie sie."
+
+#: includes/Support/Residue_Scanner.php:325
+msgid "A migration installer left in the site root"
+msgstr "Ein Migrations-Installer im Stammverzeichnis der Website"
+
+#: includes/Support/Residue_Scanner.php:326
+msgid "Migration installers run before WordPress loads and can overwrite this site from an uploaded archive without logging in. Delete it as soon as the migration is finished."
+msgstr "Migrations-Installer laufen, bevor WordPress geladen wird, und können diese Website ohne Anmeldung aus einem hochgeladenen Archiv überschreiben. Löschen Sie ihn, sobald die Migration abgeschlossen ist."
+
+#: includes/Support/Residue_Scanner.php:352
+msgid "A site archive in the web root"
+msgstr "Ein Website-Archiv im Web-Stammverzeichnis"
+
+#: includes/Support/Residue_Scanner.php:353
+msgid "Anyone who guesses the filename can download it, and it usually contains the whole site including its configuration. Move it off the server or delete it."
+msgstr "Wer den Dateinamen errät, kann es herunterladen, und meist enthält es die ganze Website samt Konfiguration. Verschieben Sie es vom Server oder löschen Sie es."
+
+#: includes/Support/Residue_Scanner.php:399
+msgid "Local backup archive folder (%s)"
+msgstr "Lokaler Backup-Archivordner (%s)"
+
+#: includes/Support/Residue_Scanner.php:402
+msgid "Backups stored on the same server they back up survive nothing that would destroy the site. They are usually the largest thing on the disk, and if the folder is web-readable they are downloadable too."
+msgstr "Backups auf demselben Server, den sie sichern, überleben nichts, was die Website zerstören würde. Sie sind meist das Größte auf der Festplatte, und wenn der Ordner über das Web lesbar ist, sind sie außerdem herunterladbar."
+
+#: includes/Support/Residue_Scanner.php:448
+msgid "An unfinished backup working folder"
+msgstr "Ein unfertiger Arbeitsordner eines Backups"
+
+#: includes/Support/Residue_Scanner.php:449
+msgid "A backup run stopped before it could clean up. The folder holds an unencrypted copy of the site — the database dump and the archive — and nothing will remove it until the next backup runs."
+msgstr "Ein Backup-Durchlauf endete, bevor er aufräumen konnte. Der Ordner enthält eine unverschlüsselte Kopie der Website — den Datenbank-Export und das Archiv — und nichts entfernt ihn, bis das nächste Backup läuft."
+
+#: includes/Support/Residue_Scanner.php:470
+msgid "Left-over WordPress update scratch files"
+msgstr "Übrig gebliebene Zwischendateien einer WordPress-Aktualisierung"
+
+#: includes/Support/Residue_Scanner.php:471
+msgid "WordPress unpacks updates here and empties the folder when one finishes. Anything still in it is from an update that was interrupted; deleting it is safe and frees the space."
+msgstr "WordPress entpackt Aktualisierungen hier und leert den Ordner, wenn eine fertig ist. Was noch darin liegt, stammt aus einer abgebrochenen Aktualisierung; das Löschen ist unbedenklich und gibt den Platz frei."
+
+#: includes/Support/Residue_Scanner.php:505
+msgid "An editor or patch leftover"
+msgstr "Ein Rückstand aus einem Editor oder Patch"
+
+#: includes/Support/Residue_Scanner.php:506
+msgid "A saved-before-editing copy of a file. Harmless in itself, but a `.php.bak` is served as source code rather than executed, so whatever the original hid is readable in the copy."
+msgstr "Eine vor dem Bearbeiten gespeicherte Kopie einer Datei. An sich harmlos, aber eine `.php.bak` wird als Quelltext ausgeliefert statt ausgeführt — was das Original verbarg, ist also in der Kopie lesbar."
+
+#: includes/Support/Residue_Scanner.php:623
+msgid "That path is part of WordPress and is never deleted."
+msgstr "Dieser Pfad gehört zu WordPress und wird nie gelöscht."
+
+#: includes/Support/Residue_Scanner.php:636
+msgid "That path is a symlink; deleting it could remove something outside this site."
+msgstr "Dieser Pfad ist ein Symlink; ihn zu löschen könnte etwas außerhalb dieser Website entfernen."
+
+#: includes/Support/Residue_Scanner.php:646
+msgid "The file could not be deleted — check its permissions."
+msgstr "Die Datei konnte nicht gelöscht werden — prüfen Sie ihre Berechtigungen."
+
+#: includes/Trace/Trace_Manager.php:107
+msgid "This site could not fetch its own page: %s"
+msgstr "Diese Website konnte ihre eigene Seite nicht abrufen: %s"
+
+#: includes/Trace/Trace_Manager.php:193
+msgid "Nothing on this site recorded the trace. The page was most likely served by a page cache before WordPress loaded its plugins, or something in front of the site removed the trace header."
+msgstr "Auf dieser Website hat nichts die Ablaufverfolgung aufgezeichnet. Die Seite wurde höchstwahrscheinlich von einem Seiten-Cache ausgeliefert, bevor WordPress seine Plugins geladen hat, oder etwas vor der Website hat den Trace-Header entfernt."
+
+#: includes/Trace/Trace_Manager.php:202
+msgid "The page changed after this plugin saw it: %1$d bytes were traced but %2$d arrived, so something between WordPress and the response rewrote it. The line labels may be shifted."
+msgstr "Die Seite hat sich geändert, nachdem dieses Plugin sie gesehen hat: %1$d Bytes wurden verfolgt, angekommen sind %2$d — etwas zwischen WordPress und der Antwort hat sie also umgeschrieben. Die Zeilenbeschriftungen können verschoben sein."
+
+#: includes/Trace/Trace_Manager.php:74
+msgid "A trace path must be a path on this site, beginning with \"/\"."
+msgstr "Ein Trace-Pfad muss ein Pfad auf dieser Website sein und mit „/“ beginnen."

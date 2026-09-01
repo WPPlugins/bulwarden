@@ -58,6 +58,18 @@ class Settings_Store {
 				// Summary of the last restore this site ran: array{time:int,restore_id:int,report:array}.
 				'last_result' => null,
 			),
+			'scan'    => array(
+				// The malware scanner's signature table as last fetched from the
+				// hub (Scan\Rule_Sync). Empty until a paired site fetches one,
+				// which is the state a site scans the plugin's own table in —
+				// absence grants here, it never takes away.
+				'rules' => array(
+					'version'    => '',
+					'fetched_at' => 0,
+					'rules'      => array(),
+					'disabled'   => array(),
+				),
+			),
 		);
 	}
 

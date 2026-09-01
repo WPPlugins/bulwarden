@@ -333,6 +333,10 @@ class Trace_Manager {
 			$out[] = array(
 				'handle'   => isset( $asset['handle'] ) ? (string) $asset['handle'] : '',
 				'kind'     => isset( $asset['kind'] ) ? (string) $asset['kind'] : '',
+				// Only a `hint` carries one — the relation type of the
+				// `<link rel="...">` core will render for it. Always present,
+				// as `''` for a style or a script, so the hub reads one shape.
+				'rel'      => isset( $asset['rel'] ) ? (string) $asset['rel'] : '',
 				'src'      => $src,
 				'hook'     => isset( $asset['hook'] ) ? (string) $asset['hook'] : '',
 				'priority' => isset( $asset['priority'] ) ? $asset['priority'] : 0,

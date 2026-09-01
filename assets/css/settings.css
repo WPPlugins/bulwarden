@@ -1179,3 +1179,51 @@
 .bulw-env__row--bad .bulw-env__value {
 	color: var( --bulw-bad );
 }
+
+/* --- Passphrase strength meter -------------------------------------------
+ *
+ * Advisory, never a gate: the colours run weak-to-strong so the *direction* is
+ * readable at a glance, but nothing on the form is disabled by any of them.
+ * Colour is never the only signal — the label beside the bar says the same
+ * thing in words, which is what a screen reader and a colour-blind reader get.
+ */
+
+.bulw-strength {
+	margin: 8px 0 0;
+	max-width: 25rem;
+}
+
+.bulw-strength__track {
+	background: #e2e4e7;
+	border-radius: 999px;
+	height: 6px;
+	overflow: hidden;
+}
+
+.bulw-strength__fill {
+	background: #d63638;
+	border-radius: 999px;
+	display: block;
+	height: 100%;
+	transition: width 120ms ease-out, background-color 120ms ease-out;
+	width: 0;
+}
+
+.bulw-strength[data-score="1"] .bulw-strength__fill { background: #d98500; }
+.bulw-strength[data-score="2"] .bulw-strength__fill { background: #dba617; }
+.bulw-strength[data-score="3"] .bulw-strength__fill { background: #68a55a; }
+.bulw-strength[data-score="4"] .bulw-strength__fill { background: #2c8a3d; }
+
+.bulw-strength__text {
+	color: #646970;
+	font-size: 12px;
+	margin: 6px 0 0;
+}
+
+.bulw-strength__label {
+	font-weight: 600;
+}
+
+.bulw-strength__advice {
+	margin-left: 6px;
+}

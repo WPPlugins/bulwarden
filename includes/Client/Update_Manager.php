@@ -4,6 +4,16 @@
  * API, wrapping the work in maintenance mode so visitors never see a half-
  * updated site.
  *
+ * **The work always finishes, even if nobody is left listening.** This is the
+ * one route where the hub's request budget and the actual work are routinely
+ * different lengths — a core update on shared hosting takes minutes — so the
+ * request is taken off PHP's execution clock and detached from the client
+ * connection before anything is touched. The hub, for its part, treats a lost
+ * answer as a question ("is it still pending?") rather than as a failure; the
+ * two halves are what stop a slow-but-successful update being reported as a
+ * broken one and, for an automatic update, suspending every further update on
+ * the site.
+ *
  * @package JGMaintenance
  */
 
@@ -25,11 +35,33 @@ class Update_Manager {
 	/**
 	 * Run updates of the requested type.
 	 *
+	 * Runs to completion whatever happens to the caller's connection — see the
+	 * two lines that open the method body.
+	 *
 	 * @param string $type  One of core, plugin, or theme.
 	 * @param array  $items Plugin files or theme stylesheets (ignored for core).
 	 * @return array { type, results[], errors[] }
 	 */
 	public function run( $type, array $items = array() ) {
+		// An update is the longest synchronous thing this plugin does: WordPress
+		// downloads a package, unpacks it, copies it into place and runs the
+		// upgrade routines, all inside this one request. Shared hosting ships a
+		// 30-second `max_execution_time` as often as not, so without this the
+		// update is killed part-way — leaving the site in exactly the
+		// half-updated state `maintenance_mode()` above exists to hide, and
+		// leaving the hub with no answer at all.
+		// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.PHP.DiscouragedPHPFunctions.runtime_configuration_set_time_limit, Squiz.PHP.DiscouragedFunctions.Discouraged -- a core or bulk plugin update routinely outlasts the host's default max_execution_time.
+		@set_time_limit( 0 );
+
+		// **And this is what makes the hub's retry safe.** The hub gives the
+		// call a long budget but a finite one; when it expires it closes the
+		// connection and asks the site afterwards whether the work landed.
+		// Without `ignore_user_abort`, PHP would take that closed connection as
+		// permission to stop — mid-copy, with `.maintenance` still on disk. The
+		// update finishes either way now, so "the hub stopped listening" and
+		// "the update stopped" are finally two different things.
+		ignore_user_abort( true );
+
 		$this->load_upgrader_api();
 
 		$this->maintenance_mode( true );

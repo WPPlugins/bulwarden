@@ -49,6 +49,17 @@
  * style/script queues around each one, so the tag can be attributed to whatever
  * *enqueued* it.
  *
+ * **Resource hints are a third case and needed their own diff.** A
+ * `<link rel="preconnect" href="https://fonts.gstatic.com">` is in neither
+ * dependency queue — nothing enqueues it — and it too is echoed by core, from
+ * `wp_resource_hints()`. What produced it is a callback on the
+ * `wp_resource_hints` *filter*, several hooks earlier, adding a URL to a list.
+ * So `HINT_FILTERS` are wrapped as well and the returned list is diffed against
+ * the received one; the added URLs join the same `assets` table the styles and
+ * scripts land in. That matters more than it sounds: the preconnect is the tag
+ * the webfont scan flags under the LG München ruling, and "which plugin adds
+ * it" was the one question this feature existed to answer and could not.
+ *
  * @package JGMaintenance
  */
 
@@ -92,6 +103,30 @@ class Tracer {
 
 	/** Hooks whose callbacks are wrapped for asset and span attribution. */
 	const WRAPPED_HOOKS = array( 'wp_enqueue_scripts', 'wp_head', 'wp_body_open', 'wp_footer' );
+
+	/**
+	 * Filters that decide the page's resource hints, and the `rel` each carries.
+	 *
+	 * A `<link rel="preconnect" href="https://fonts.gstatic.com">` is the single
+	 * most consequential tag the webfont scan finds, and until now it was the one
+	 * tag a trace could say least about. It is not enqueued, so it is in neither
+	 * dependency queue; it is echoed by `wp_resource_hints()` — *core* — so the
+	 * byte tracer correctly answers "WordPress" and correctly answers nothing an
+	 * agency can act on. The plugin that wanted the hint added it by filtering a
+	 * list of URLs several hooks earlier, and that filter callback is the answer.
+	 *
+	 * `wp_resource_hints` passes the relation type as its second argument, so
+	 * one wrapper covers dns-prefetch, preconnect, prefetch and prerender.
+	 * `wp_preload_resources` (WP 6.1+) is a separate filter carrying whole hint
+	 * arrays rather than URLs, which is why it is listed with its own rel and
+	 * handled as a shape of its own in `record_hints()`.
+	 *
+	 * @var array<string,string>
+	 */
+	const HINT_FILTERS = array(
+		'wp_resource_hints'    => '',
+		'wp_preload_resources' => 'preload',
+	);
 
 	/**
 	 * The armed tracer for this request, if any.
@@ -360,10 +395,13 @@ class Tracer {
 				return;
 			}
 
-			foreach ( self::WRAPPED_HOOKS as $hook ) {
+			$hooks = array_merge( self::WRAPPED_HOOKS, array_keys( self::HINT_FILTERS ) );
+
+			foreach ( $hooks as $hook ) {
 				if ( ! isset( $wp_filter[ $hook ] ) || ! isset( $wp_filter[ $hook ]->callbacks ) ) {
 					continue;
 				}
+				$is_hint = isset( self::HINT_FILTERS[ $hook ] );
 
 				foreach ( $wp_filter[ $hook ]->callbacks as $priority => $entries ) {
 					if ( ! is_array( $entries ) ) {
@@ -376,7 +414,8 @@ class Tracer {
 						$wp_filter[ $hook ]->callbacks[ $priority ][ $id ]['function'] = $this->wrap(
 							$entry['function'],
 							(string) $hook,
-							$priority
+							$priority,
+							$is_hint
 						);
 					}
 				}
@@ -415,11 +454,19 @@ class Tracer {
 	 * @param callable   $original Callback as registered.
 	 * @param string     $hook     Hook name.
 	 * @param int|string $priority Priority it is registered at.
+	 * @param bool       $is_hint  Whether this is a resource-hint *filter* whose
+	 *                             return value is the thing worth diffing.
 	 * @return \Closure
 	 */
-	private function wrap( $original, $hook, $priority ) {
+	private function wrap( $original, $hook, $priority, $is_hint = false ) {
 		$tracer = $this;
 		$owner  = self::owner_of( $original );
+
+		if ( $is_hint ) {
+			return function () use ( $tracer, $original, $hook, $priority, $owner ) {
+				return $tracer->run_wrapped_hint( $original, $hook, $priority, $owner, func_get_args() );
+			};
+		}
 
 		return function () use ( $tracer, $original, $hook, $priority, $owner ) {
 			return $tracer->run_wrapped( $original, $hook, $priority, $owner, func_get_args() );
@@ -457,6 +504,128 @@ class Tracer {
 		}
 
 		return $returned;
+	}
+
+	/**
+	 * Call one wrapped resource-hint filter and record what it added.
+	 *
+	 * Public for the same reason as `run_wrapped()`: the wrapping closure has to
+	 * reach it.
+	 *
+	 * **The return value is the recording, and it must survive intact.** A
+	 * filter's job is to produce a value, and a bookkeeping mistake that dropped
+	 * or reshaped it would remove somebody's preconnect from the page — the
+	 * tracer changing the page it is describing, which is the one thing this
+	 * feature may never do. So the original's return value is captured first,
+	 * handed back unmodified, and everything between is inside a try/catch that
+	 * returns it anyway.
+	 *
+	 * @param callable   $original Callback as registered.
+	 * @param string     $hook     Filter name.
+	 * @param int|string $priority Priority it is registered at.
+	 * @param array      $owner    Owning file/line/name, from self::owner_of().
+	 * @param array      $args     Arguments the filter passed.
+	 * @return mixed Whatever the original callback returned.
+	 */
+	public function run_wrapped_hint( $original, $hook, $priority, array $owner, array $args ) {
+		$before = isset( $args[0] ) && is_array( $args[0] ) ? $args[0] : array();
+
+		$returned = call_user_func_array( $original, $args );
+
+		try {
+			$relation = self::HINT_FILTERS[ $hook ];
+			if ( '' === $relation ) {
+				// `wp_resource_hints` is called once per relation type and is
+				// handed it as its second argument. A callback registered with
+				// `accepted_args = 1` still gets it here, because the *filter*
+				// passes it — only the callback was told not to look.
+				$relation = isset( $args[1] ) && is_string( $args[1] ) ? $args[1] : 'resource-hint';
+			}
+			$this->record_hints(
+				$relation,
+				$before,
+				is_array( $returned ) ? $returned : array(),
+				$hook,
+				$priority,
+				$owner
+			);
+		} catch ( \Throwable $e ) {
+			return $returned;
+		}
+
+		return $returned;
+	}
+
+	/**
+	 * Record every resource hint a filter callback added.
+	 *
+	 * Compared by *URL*, not by array position: plenty of callbacks reorder or
+	 * deduplicate the list they are handed, and a positional diff would report
+	 * every one of those as having added everything.
+	 *
+	 * A hint's entry is either a bare URL string or an array with an `href` —
+	 * the shape `wp_resource_hints()` itself accepts, so both have to be read.
+	 * `wp_preload_resources` only ever carries the array form.
+	 *
+	 * These land in the same `assets` table as styles and scripts rather than a
+	 * list of their own. The hub renders that table as "what this page pulls in
+	 * and who asked for it", which is exactly what a preconnect is; giving hints
+	 * their own list would mean the row an agency is hunting for is the one row
+	 * not in the table they are looking at.
+	 *
+	 * @param string     $relation Relation type: preconnect, dns-prefetch, ...
+	 * @param array      $before   The list as the callback received it.
+	 * @param array      $after    The list as the callback returned it.
+	 * @param string     $hook     Filter name.
+	 * @param int|string $priority Priority.
+	 * @param array      $owner    Owning file/line/name.
+	 * @return void
+	 */
+	private function record_hints( $relation, array $before, array $after, $hook, $priority, array $owner ) {
+		$had = array();
+		foreach ( $before as $entry ) {
+			$url = self::hint_url( $entry );
+			if ( '' !== $url ) {
+				$had[ $url ] = true;
+			}
+		}
+
+		foreach ( $after as $entry ) {
+			$url = self::hint_url( $entry );
+			if ( '' === $url || isset( $had[ $url ] ) ) {
+				continue;
+			}
+			$had[ $url ] = true;
+
+			$this->assets[] = array(
+				// The handle is the URL: a hint has no handle, and a blank one
+				// would render as an unnamed row in the hub's asset table.
+				'handle'   => $url,
+				'kind'     => 'hint',
+				'rel'      => (string) $relation,
+				'src'      => $url,
+				'hook'     => $hook,
+				'priority' => is_numeric( $priority ) ? (int) $priority : (string) $priority,
+				'file'     => null === $owner['file'] ? null : $this->intern( $owner['file'] ),
+				'line'     => $owner['line'],
+			);
+		}
+	}
+
+	/**
+	 * The URL of one resource-hint entry, or `''` if it carries none.
+	 *
+	 * @param mixed $entry String URL, or an array with an `href`.
+	 * @return string
+	 */
+	private static function hint_url( $entry ) {
+		if ( is_string( $entry ) ) {
+			return trim( $entry );
+		}
+		if ( is_array( $entry ) && isset( $entry['href'] ) && is_string( $entry['href'] ) ) {
+			return trim( $entry['href'] );
+		}
+		return '';
 	}
 
 	/**

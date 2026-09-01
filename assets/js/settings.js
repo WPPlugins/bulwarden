@@ -349,11 +349,157 @@
 		}
 	}
 
+	/* --- Passphrase strength ----------------------------------------------- */
+
+	/**
+	 * How strong a passphrase is, as a score from 0 to 4 and the reason for it.
+	 *
+	 * **Nothing here enforces anything.** A backup passphrase is not a login:
+	 * there is no attacker rate-limited by a server, the ciphertext is the thing
+	 * being protected, and — decisively — nobody, including the provider, can
+	 * recover a backup without it. A site owner locked out of their own backups
+	 * by a policy they did not understand is a worse outcome than a weak
+	 * passphrase, so this shows and never blocks.
+	 *
+	 * **Length dominates, and that is the whole point of the meter.** Every
+	 * character of length multiplies the search space; adding a symbol to an
+	 * eight-character password multiplies it once. So length is scored on its
+	 * own curve and the character sets are worth at most a single step — which
+	 * is what makes "four ordinary words" reach *Strong* while "P@ssw0rd!" does
+	 * not, and that ranking is the advice the meter exists to give.
+	 *
+	 * Deliberately hand-rolled rather than zxcvbn: this plugin has no build
+	 * step, and a 400 KB dictionary loaded on a settings screen to grade a field
+	 * nobody is forced to fill in is not a trade worth making.
+	 *
+	 * @param {string} value The passphrase.
+	 * @return {{score:number, advice:string}}
+	 */
+	function passphraseStrength( value ) {
+		var length = value.length;
+		if ( ! length ) {
+			return { score: -1, advice: '' };
+		}
+
+		var sets = 0;
+		if ( /[a-z]/.test( value ) ) {
+			sets++;
+		}
+		if ( /[A-Z]/.test( value ) ) {
+			sets++;
+		}
+		if ( /[0-9]/.test( value ) ) {
+			sets++;
+		}
+		if ( /[^A-Za-z0-9]/.test( value ) ) {
+			sets++;
+		}
+
+		// A passphrase made of one repeated character or a single run of the
+		// keyboard is long and worthless; counting distinct characters is the
+		// cheapest way to notice without shipping a dictionary.
+		var distinct = {};
+		var i;
+		for ( i = 0; i < length; i++ ) {
+			distinct[ value.charAt( i ) ] = true;
+		}
+		var variety = Object.keys( distinct ).length;
+
+		var score;
+		if ( length < 8 || variety < 3 ) {
+			score = 0;
+		} else if ( length < 12 ) {
+			score = 1;
+		} else if ( length < 16 ) {
+			score = 2;
+		} else if ( length < 24 ) {
+			score = 3;
+		} else {
+			score = 4;
+		}
+
+		// The character-set bonus is one step and is capped below the top: a
+		// twelve-character password with four sets is not the equal of a
+		// twenty-five character phrase, and a meter that said so would be
+		// teaching the wrong lesson.
+		if ( sets >= 3 && score > 0 && score < 3 ) {
+			score++;
+		}
+		// Symmetrically, a long phrase in one character set is still short of
+		// the top step — which is what makes the advice below actionable.
+		if ( sets < 2 && score > 2 ) {
+			score = 2;
+		}
+
+		var advice = '';
+		if ( score < 4 ) {
+			if ( length < 20 ) {
+				advice = i18n.strengthAdviceLength || '';
+			} else if ( sets < 3 ) {
+				advice = i18n.strengthAdviceSets || '';
+			}
+		}
+		return { score: score, advice: advice };
+	}
+
+	function initPassphraseStrength() {
+		var input = document.getElementById( 'backup_passphrase' );
+		var meter = document.getElementById( 'bulw-passphrase-strength' );
+		if ( ! input || ! meter ) {
+			return;
+		}
+
+		var bar = meter.querySelector( '.bulw-strength__fill' );
+		var label = meter.querySelector( '.bulw-strength__label' );
+		var advice = meter.querySelector( '.bulw-strength__advice' );
+		var labels = [
+			i18n.strengthVeryWeak || 'Very weak',
+			i18n.strengthWeak || 'Weak',
+			i18n.strengthFair || 'Fair',
+			i18n.strengthGood || 'Good',
+			i18n.strengthStrong || 'Strong'
+		];
+
+		function render() {
+			var result = passphraseStrength( input.value );
+
+			// An empty field is not "very weak" — on a site that already has a
+			// passphrase set, leaving it blank means "keep the one I have", and
+			// grading that would be grading the wrong thing entirely.
+			if ( result.score < 0 ) {
+				meter.hidden = true;
+				input.removeAttribute( 'aria-describedby' );
+				return;
+			}
+
+			meter.hidden = false;
+			meter.setAttribute( 'data-score', String( result.score ) );
+			if ( bar ) {
+				bar.style.width = ( ( result.score + 1 ) * 20 ) + '%';
+			}
+			if ( label ) {
+				label.textContent = labels[ result.score ] || '';
+			}
+			if ( advice ) {
+				advice.textContent = result.advice;
+			}
+			// Announced politely rather than assertively: this updates on every
+			// keystroke, and an assertive live region would interrupt a screen
+			// reader mid-word for the whole time somebody is typing.
+			meter.setAttribute( 'aria-label', ( i18n.strengthPrefix || 'Passphrase strength' ) + ': ' + ( labels[ result.score ] || '' ) );
+			input.setAttribute( 'aria-describedby', 'bulw-passphrase-strength' );
+		}
+
+		input.addEventListener( 'input', render );
+		render();
+	}
+
 	/* --- Boot -------------------------------------------------------------- */
 
 	initExcludeRows();
 	initCopyButtons();
 	initToggleButtons();
+	initPassphraseStrength();
 	initBackupStatus();
 	confirmBeforeSubmit( 'bulw-backup-cancel-form', i18n.confirmCancelBackup );
 	confirmBeforeSubmit( 'bulw-regen-keys-form', i18n.confirmRegenerate );
