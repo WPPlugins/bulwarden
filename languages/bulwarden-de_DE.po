@@ -731,51 +731,55 @@ msgstr[1] "Gerade wurde eine Anfrage gesendet — in %d Minuten können Sie eine
 msgid "The hub did not accept the backup request."
 msgstr "Der Hub hat die Backup-Anfrage nicht angenommen."
 
-#: includes/Backup/Backup_Manager.php:119 includes/Backup/Backup_Manager.php:70
+#: includes/Backup/Backup_Manager.php:119
 msgid "A backup is already running on this site."
 msgstr "Auf dieser Website läuft bereits ein Backup."
+
+#: includes/Backup/Backup_Manager.php:70
+msgid "This site is already busy with a backup or restore."
+msgstr "Diese Website ist bereits mit einem Backup oder einer Wiederherstellung beschäftigt."
 
 #: includes/Backup/Backup_Manager.php:78
 msgid "This site is not connected to a hub yet, so it cannot start a backup. Connect it in the hub first."
 msgstr "Diese Website ist noch mit keinem Hub verbunden und kann daher kein Backup starten. Verbinden Sie sie zuerst im Hub."
 
-#: includes/Backup/Backup_Manager.php:81 includes/Scan/Scan_Reporter.php:97 includes/Support/Help_Request.php:89
+#: includes/Backup/Backup_Manager.php:81 includes/Scan/Scan_Reporter.php:113 includes/Support/Help_Request.php:89
 msgid "Client credentials are missing."
 msgstr "Die Client-Zugangsdaten fehlen."
 
-#: includes/Backup/Backup_Status.php:163
+#: includes/Backup/Backup_Status.php:173
 msgid "Cancelled by admin."
 msgstr "Von der Administration abgebrochen."
 
-#: includes/Backup/Backup_Status.php:248
+#: includes/Backup/Backup_Status.php:258 includes/Restore/Restore_Status.php:433
 msgid "Starting…"
 msgstr "Startet …"
 
-#: includes/Backup/Backup_Status.php:249
+#: includes/Backup/Backup_Status.php:259
 msgid "Dumping the database…"
 msgstr "Datenbank wird exportiert …"
 
-#: includes/Backup/Backup_Status.php:250
+#: includes/Backup/Backup_Status.php:260
 msgid "Archiving files…"
 msgstr "Dateien werden archiviert …"
 
-#: includes/Backup/Backup_Status.php:251
+#: includes/Backup/Backup_Status.php:261
 msgid "Encrypting…"
 msgstr "Wird verschlüsselt …"
 
-#: includes/Backup/Backup_Status.php:252
+#: includes/Backup/Backup_Status.php:262
 msgid "Uploading to your provider…"
 msgstr "Wird zu Ihrem Dienstleister hochgeladen …"
 
-#: includes/Backup/Backup_Status.php:253
+#: includes/Backup/Backup_Status.php:263 includes/Restore/Restore_Status.php:441
 msgid "Completed"
 msgstr "Abgeschlossen"
 
-#: includes/Backup/Backup_Status.php:254
+#: includes/Backup/Backup_Status.php:264 includes/Restore/Restore_Status.php:442
 msgid "Failed"
 msgstr "Fehlgeschlagen"
 
-#: includes/Backup/Backup_Status.php:255
+#: includes/Backup/Backup_Status.php:265
 msgid "Cancelled"
 msgstr "Abgebrochen"
 
@@ -830,6 +834,10 @@ msgstr "Für action=clean: die zu löschenden Pfade. Es werden nur Pfade akzepti
 #: includes/Client/RestController.php:320
 msgid "Site-relative path to render, e.g. \"/\"."
 msgstr "Zu rendernder Pfad relativ zur Website, z. B. „/“."
+
+#: includes/Client/RestController.php:856
+msgid "This site is already busy with a backup or restore; nothing was changed."
+msgstr "Diese Website ist bereits mit einem Backup oder einer Wiederherstellung beschäftigt; es wurde nichts geändert."
 
 #: includes/Client/Security_Scanner.php:100
 msgid "In-dashboard file editor is disabled."
@@ -947,6 +955,34 @@ msgstr "Bulwarden: Für Aktualisierungen aus der Ferne ist direkter Dateisystemz
 msgid "Update failed."
 msgstr "Aktualisierung fehlgeschlagen."
 
+#: includes/Restore/Restore_Status.php:434
+msgid "Checking this site can be restored…"
+msgstr "Es wird geprüft, ob diese Website wiederhergestellt werden kann …"
+
+#: includes/Restore/Restore_Status.php:435
+msgid "Downloading the backup…"
+msgstr "Backup wird heruntergeladen …"
+
+#: includes/Restore/Restore_Status.php:436
+msgid "Decrypting…"
+msgstr "Wird entschlüsselt …"
+
+#: includes/Restore/Restore_Status.php:437
+msgid "Restoring the database…"
+msgstr "Datenbank wird wiederhergestellt …"
+
+#: includes/Restore/Restore_Status.php:438
+msgid "Restoring files…"
+msgstr "Dateien werden wiederhergestellt …"
+
+#: includes/Restore/Restore_Status.php:439
+msgid "Rewriting URLs…"
+msgstr "Adressen werden angepasst …"
+
+#: includes/Restore/Restore_Status.php:440
+msgid "Finishing up…"
+msgstr "Wird abgeschlossen …"
+
 #: includes/Scan/File_Reader.php:116 includes/Support/Residue_Scanner.php:641
 msgid "That path resolves outside this site."
 msgstr "Dieser Pfad liegt außerhalb dieser Website."
@@ -975,6 +1011,10 @@ msgstr "Diese Datei ist grundsätzlich nicht lesbar."
 msgid "That file is not among the findings of the last scan."
 msgstr "Diese Datei gehört nicht zu den Funden des letzten Scans."
 
+#: includes/Scan/Install_Watch.php:130
+msgid "Every five minutes"
+msgstr "Alle fünf Minuten"
+
 #: includes/Scan/Rule_Sync.php:155
 msgid "This site is not connected to a hub."
 msgstr "Diese Website ist mit keinem Hub verbunden."
@@ -991,13 +1031,13 @@ msgstr "Die Signaturtabelle war größer, als diese Website speichert."
 msgid "The hub sent a signature table this site could not read."
 msgstr "Der Hub hat eine Signaturtabelle gesendet, die diese Website nicht lesen konnte."
 
-#: includes/Scan/Scan_Reporter.php:125
-msgid "The hub did not accept the scan request."
-msgstr "Der Hub hat die Scan-Anfrage nicht angenommen."
-
-#: includes/Scan/Scan_Reporter.php:94
+#: includes/Scan/Scan_Reporter.php:110
 msgid "This site is not connected to a hub yet, so it cannot start a scan. Connect it in the hub first."
 msgstr "Diese Website ist noch mit keinem Hub verbunden und kann daher keinen Scan starten. Verbinden Sie sie zuerst im Hub."
+
+#: includes/Scan/Scan_Reporter.php:154
+msgid "The hub did not accept the scan request."
+msgstr "Der Hub hat die Scan-Anfrage nicht angenommen."
 
 #: includes/Support/Help_Request.php:103
 msgid "The request could not be prepared."

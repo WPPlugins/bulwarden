@@ -136,6 +136,15 @@ class Database_Dumper {
 				self::dump_view( $out, $view );
 			}
 
+			// Triggers and stored routines last of all: a trigger names the table
+			// it hangs off, and the importer builds each table under a temporary
+			// name and only swaps it in once its rows are there. Emitting these
+			// before that point would attach them to a table about to be replaced.
+			$routines = self::dump_routines( $out );
+			if ( $routines ) {
+				Backup_Log::add( sprintf( 'Dumped %d trigger(s) and stored routine(s).', $routines ) );
+			}
+
 			// A dump of a WordPress site without its options table is not a
 			// backup — it is the exact shape a silently failed run produces.
 			if ( null === $options_rows || 0 === $options_rows ) {
@@ -403,7 +412,127 @@ class Database_Dumper {
 		fwrite( $out, 'DROP VIEW IF EXISTS ' . $ident . ";\n" );
 		// SHOW CREATE TABLE output for a view is a single line, so the
 		// importer's ";\n" statement framing is safe.
-		fwrite( $out, str_replace( "\n", ' ', $create[1] ) . ";\n\n" );
+		fwrite( $out, self::strip_definer( str_replace( "\n", ' ', $create[1] ) ) . ";\n\n" );
+	}
+
+	/**
+	 * Remove the `DEFINER` clause from a view or routine definition and make it
+	 * run as whoever invokes it.
+	 *
+	 * `SHOW CREATE` reports the account that created the object
+	 * (`DEFINER=\`someone\`@\`localhost\``) and, for a view, whether it runs with
+	 * that account's privileges. Neither survives a change of database user —
+	 * a host rebuild, a panel that re-provisions the grant, a move to a managed
+	 * database — and the object then refuses to be created at all, with an error
+	 * that (before the importer counted them) went nowhere.
+	 *
+	 * Stripped at *dump* time rather than on replay because both ends are ours:
+	 * there is no reader that wants the definer, so there is no reason to carry
+	 * it. `SQL SECURITY INVOKER` is the safe half of the pair as well as the
+	 * portable one — the object gets the caller's privileges, not a stored
+	 * account's.
+	 *
+	 * @param string $definition A single-line CREATE statement.
+	 * @return string
+	 */
+	private static function strip_definer( $definition ) {
+		$definition = preg_replace(
+			'/\sDEFINER\s*=\s*(?:`(?:[^`]|``)+`|\'(?:[^\']|\'\')+\'|"(?:[^"]|"")+"|\S+)@(?:`(?:[^`]|``)+`|\'(?:[^\']|\'\')+\'|"(?:[^"]|"")+"|\S+)/i',
+			' ',
+			(string) $definition
+		);
+		return preg_replace( '/\sSQL\s+SECURITY\s+DEFINER\b/i', ' SQL SECURITY INVOKER', (string) $definition );
+	}
+
+	/**
+	 * Write every trigger and stored routine as a base64 payload inside a
+	 * comment line.
+	 *
+	 * **Why base64, and why a comment.** A routine body carries a `;` on nearly
+	 * every line, so it cannot travel through the importer's ";\n" statement
+	 * framing at all — which is the reason routines went undumped for so long.
+	 * Encoding the whole definition into one line solves that without a
+	 * `DELIMITER` dance, and putting it behind `--` buys something better: an
+	 * *older* importer strips every `--` line, so it skips these entirely and
+	 * behaves exactly as it did before they existed, instead of choking on
+	 * fragments of a routine it cannot frame.
+	 *
+	 * Failures here never fail the backup. A site whose user cannot read
+	 * `SHOW TRIGGERS` still has every table and row, and saying so in the log is
+	 * more use than refusing to back the site up.
+	 *
+	 * @param resource $out Open write handle.
+	 * @return int How many definitions were written.
+	 */
+	private static function dump_routines( $out ) {
+		global $wpdb;
+
+		$written = 0;
+
+		foreach ( self::routine_definitions() as $label => $definition ) {
+			$definition = trim( self::strip_definer( $definition ) );
+			if ( '' === $definition ) {
+				continue;
+			}
+			fwrite( $out, "\n-- Routine: " . str_replace( array( "\r", "\n" ), ' ', (string) $label ) . "\n" );
+			// The marker constant lives on the importer: the two classes already
+			// share the dump's statement-framing contract, and one spelling of
+			// the marker is better than two that can drift.
+			// Terminated with ";\n" like every other statement, so the payload
+			// forms one chunk of its own instead of being swept up with whatever
+			// follows it. base64 contains no ";", so the framing holds.
+			fwrite( $out, \JGMaintenance\Restore\Database_Importer::ROUTINE_MARK . base64_encode( $definition ) . ";\n" );
+			++$written;
+		}
+
+		if ( '' !== (string) $wpdb->last_error ) {
+			Backup_Log::add( 'Triggers/routines: ' . $wpdb->last_error . ' — continuing without them.' );
+		}
+
+		return $written;
+	}
+
+	/**
+	 * Every trigger and stored routine in this database, as label => definition.
+	 *
+	 * @return array
+	 */
+	private static function routine_definitions() {
+		global $wpdb;
+
+		$out      = array();
+		$suppress = $wpdb->suppress_errors( true );
+
+		$triggers = $wpdb->get_col( 'SHOW TRIGGERS' );
+		if ( is_array( $triggers ) ) {
+			foreach ( $triggers as $trigger ) {
+				$row = $wpdb->get_row( 'SHOW CREATE TRIGGER ' . self::quote_ident( $trigger ), ARRAY_N ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+				// SHOW CREATE TRIGGER puts the statement in the third column.
+				if ( is_array( $row ) && isset( $row[2] ) && '' !== trim( (string) $row[2] ) ) {
+					$out[ 'trigger ' . $trigger ] = (string) $row[2];
+				}
+			}
+		}
+
+		foreach ( array( 'PROCEDURE', 'FUNCTION' ) as $kind ) {
+			$routines = $wpdb->get_results( $wpdb->prepare( 'SHOW ' . $kind . ' STATUS WHERE Db = %s', DB_NAME ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+			if ( ! is_array( $routines ) ) {
+				continue;
+			}
+			foreach ( $routines as $routine ) {
+				if ( empty( $routine['Name'] ) ) {
+					continue;
+				}
+				$row = $wpdb->get_row( 'SHOW CREATE ' . $kind . ' ' . self::quote_ident( $routine['Name'] ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+				$key = 'Create ' . ucfirst( strtolower( $kind ) );
+				if ( is_array( $row ) && ! empty( $row[ $key ] ) ) {
+					$out[ strtolower( $kind ) . ' ' . $routine['Name'] ] = (string) $row[ $key ];
+				}
+			}
+		}
+
+		$wpdb->suppress_errors( $suppress );
+		return $out;
 	}
 
 	/**

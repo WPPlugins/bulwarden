@@ -2,10 +2,10 @@
 /**
  * Orchestrates a hub-triggered restore: download the encrypted backup this
  * site itself produced, decrypt it with the locally-configured passphrase,
- * import the database, write the files back, and report the outcome to the
- * hub. No passphrase ever travels over the wire — this only works because the
- * backup being restored was encrypted with the same `backup.passphrase` still
- * configured on this site.
+ * import the database, write the files back, repair what the new data broke, and
+ * report the outcome to the hub. No passphrase ever travels over the wire — this
+ * only works because the backup being restored was encrypted with the same
+ * `backup.passphrase` still configured on this site.
  *
  * **Scope.** A restore is either `full` (database + files, the default and the
  * only behaviour before 1.13.0) or `database`. Database-only exists because the
@@ -16,8 +16,31 @@
  * backup — re-opening whatever those updates fixed, including security fixes.
  * The URL rewrite is a database operation and still applies at either scope.
  *
- * The scope actually performed is reported back in `report.scope`, so the hub
- * records what happened rather than what it asked for.
+ * **Files mode.** Within a full restore, files are either merged over the live
+ * tree (the default, and the only behaviour before 1.22.0) or `replace`d, which
+ * also deletes what the backup does not contain. See `File_Restorer`, including
+ * why its normalisation falls the opposite way from `normalize_scope()`.
+ *
+ * The scope and mode actually performed are reported back in `report.scope` and
+ * `report.files.mode`, so the hub records what happened rather than what it
+ * asked for.
+ *
+ * **A restore is a resumable job, not a function call.** `@set_time_limit( 0 )`
+ * does not survive php-fpm's `request_terminate_timeout`, and wp-cron is itself a
+ * loopback HTTP request with the web server's own timeout on top of it. So each
+ * phase records its cursor as it goes (`Restore_Status`), stops when the tick's
+ * budget is spent, and a watchdog event picks the job back up — including after a
+ * kill the dying process could not react to.
+ *
+ * **Maintenance mode brackets each working tick, not the whole job**, and that is
+ * forced by core: `wp_maintenance()` runs at `wp-settings.php` line ~79, long
+ * before plugins load and with no carve-out for cron, so a lock held between
+ * ticks would stop the very cron run that resumes the restore. Lifting it is also
+ * *correct* for the database, because `Database_Importer` builds each table under
+ * a temporary name and swaps it in atomically: between ticks the live tables are
+ * untouched and the site is consistent. The file phase is the exception — a paused
+ * file restore genuinely has a half-written tree — and it is accepted because the
+ * alternative is a restore that cannot finish at all.
  *
  * @package JGMaintenance
  */
@@ -32,18 +55,29 @@ use ZipArchive;
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Runs a full restore from a hub-hosted encrypted backup.
+ * Runs a restore from a hub-hosted encrypted backup.
  */
 class Restore_Manager {
 
-	/** WP-cron hook that runs a restore in the background. */
+	/** WP-cron hook that starts a restore in the background. */
 	const CRON_HOOK = 'bulw_run_restore';
+
+	/** WP-cron hook that continues a restore already in progress. */
+	const CRON_HOOK_RESUME = 'bulw_resume_restore';
 
 	/** Restore the database and the files (the historical behaviour). */
 	const SCOPE_FULL = 'full';
 
 	/** Restore only the database, leaving every file on disk untouched. */
 	const SCOPE_DATABASE = 'database';
+
+	/**
+	 * Headroom required over the measured need before a phase that writes to
+	 * disk is allowed to start. A restore that runs out of space midway is the
+	 * worst outcome in this file: a half-written file tree with nothing to go
+	 * back to.
+	 */
+	const DISK_MARGIN = 1.15;
 
 	/**
 	 * Coerce a scope to one this build understands.
@@ -60,154 +94,745 @@ class Restore_Manager {
 	}
 
 	/**
+	 * Coerce a files mode to one this build understands.
+	 *
+	 * @see File_Restorer::normalize_mode() for why this one falls the other way.
+	 *
+	 * @param string $mode Requested mode.
+	 * @return string
+	 */
+	public static function normalize_files_mode( $mode ) {
+		return File_Restorer::normalize_mode( $mode );
+	}
+
+	/**
 	 * Schedule a background restore. Called from the REST trigger so the
 	 * request can return immediately.
 	 *
-	 * @param string $download_url Absolute hub download URL for the backup blob.
-	 * @param string $token        Single-use restore token.
-	 * @param string $result_url   Absolute hub URL to report the outcome to.
-	 * @param int    $restore_id   Hub-side restore id (for logging only).
-	 * @param bool   $rewrite_urls Whether to search/replace the backup's embedded URL for this site's own.
-	 * @param string $scope        'full' (database + files) or 'database'.
+	 * @param string $download_url      Absolute hub download URL for the backup blob.
+	 * @param string $token             Single-use restore token.
+	 * @param string $result_url        Absolute hub URL to report the outcome to.
+	 * @param int    $restore_id        Hub-side restore id (for logging only).
+	 * @param bool   $rewrite_urls      Whether to search/replace the backup's embedded URL for this site's own.
+	 * @param string $scope             'full' (database + files) or 'database'.
+	 * @param string $files_mode        'merge' or 'replace'.
+	 * @param string $ciphertext_sha256 Digest the hub recorded for the blob, or ''.
+	 * @param int    $size_bytes        Size the hub recorded for the blob, or 0.
 	 */
-	public static function schedule( $download_url, $token, $result_url, $restore_id, $rewrite_urls = true, $scope = self::SCOPE_FULL ) {
-		wp_schedule_single_event( time(), self::CRON_HOOK, array( $download_url, $token, $result_url, (int) $restore_id, (bool) $rewrite_urls, self::normalize_scope( $scope ) ) );
+	public static function schedule( $download_url, $token, $result_url, $restore_id, $rewrite_urls = true, $scope = self::SCOPE_FULL, $files_mode = File_Restorer::MODE_MERGE, $ciphertext_sha256 = '', $size_bytes = 0 ) {
+		wp_schedule_single_event(
+			time(),
+			self::CRON_HOOK,
+			array(
+				$download_url,
+				$token,
+				$result_url,
+				(int) $restore_id,
+				(bool) $rewrite_urls,
+				self::normalize_scope( $scope ),
+				self::normalize_files_mode( $files_mode ),
+				(string) $ciphertext_sha256,
+				(int) $size_bytes,
+			)
+		);
 		// Nudge wp-cron so it runs promptly rather than on next visitor traffic.
 		spawn_cron();
 	}
 
 	/**
-	 * Run a restore end to end. Errors are reported to the hub, never thrown.
+	 * Whether this site is busy with its own data and must refuse another job.
 	 *
-	 * @param string $download_url Absolute hub download URL for the backup blob.
-	 * @param string $token        Single-use restore token.
-	 * @param string $result_url   Absolute hub URL to report the outcome to.
-	 * @param int    $restore_id   Hub-side restore id.
-	 * @param bool   $rewrite_urls Whether to search/replace the backup's embedded URL for this site's own current one.
-	 * @param string $scope        'full' (database + files) or 'database'.
-	 * @throws \RuntimeException When a step fails; always caught internally below and reported to the hub, never propagated.
+	 * @return bool
 	 */
-	public static function run( $download_url, $token, $result_url, $restore_id = 0, $rewrite_urls = true, $scope = self::SCOPE_FULL ) {
-		$scope = self::normalize_scope( $scope );
+	public static function is_running() {
+		return Restore_Status::is_running();
+	}
+
+	/**
+	 * Start a restore. Errors are reported to the hub, never thrown.
+	 *
+	 * @param string $download_url      Absolute hub download URL for the backup blob.
+	 * @param string $token             Single-use restore token.
+	 * @param string $result_url        Absolute hub URL to report the outcome to.
+	 * @param int    $restore_id        Hub-side restore id.
+	 * @param bool   $rewrite_urls      Whether to search/replace the backup's embedded URL for this site's own current one.
+	 * @param string $scope             'full' (database + files) or 'database'.
+	 * @param string $files_mode        'merge' or 'replace'.
+	 * @param string $ciphertext_sha256 Digest the hub recorded for the blob, or ''.
+	 * @param int    $size_bytes        Size the hub recorded for the blob, or 0.
+	 */
+	public static function run( $download_url, $token, $result_url, $restore_id = 0, $rewrite_urls = true, $scope = self::SCOPE_FULL, $files_mode = File_Restorer::MODE_MERGE, $ciphertext_sha256 = '', $size_bytes = 0 ) {
+		$job = array(
+			'download_url'      => (string) $download_url,
+			'download_token'    => (string) $token,
+			'result_url'        => (string) $result_url,
+			'restore_id'        => (int) $restore_id,
+			'rewrite_urls'      => (bool) $rewrite_urls,
+			'scope'             => self::normalize_scope( $scope ),
+			'files_mode'        => self::normalize_files_mode( $files_mode ),
+			'ciphertext_sha256' => (string) $ciphertext_sha256,
+			'size_bytes'        => (int) $size_bytes,
+		);
+
+		if ( ! Restore_Status::try_start( $job ) ) {
+			// Refused, not failed: something else is already working on this
+			// site's data. Saying so is the whole point — two restores of the
+			// same backup would interleave their DROPs and CREATEs, and a backup
+			// taken mid-restore would be stored as a good one.
+			Downloader::report_result(
+				$job['result_url'],
+				$job['download_token'],
+				array(
+					'status' => 'failed',
+					'error'  => 'This site is already busy with a backup or restore; nothing was changed. Try again once it has finished.',
+				)
+			);
+			Audit_Log::record(
+				Audit_Log::RESTORE_FAILED,
+				array(
+					'restore_id' => $job['restore_id'],
+					'error'      => 'refused: another backup or restore is already running',
+				)
+			);
+			return;
+		}
+
+		Restore_Status::log( sprintf( 'Restore started (%s UTC, plugin %s, PHP %s).', gmdate( 'Y-m-d H:i:s' ), defined( 'BULW_VERSION' ) ? BULW_VERSION : '?', PHP_VERSION ) );
+		Restore_Status::log( sprintf( 'Scope %s, files %s, URL rewrite %s.', $job['scope'], $job['files_mode'], $job['rewrite_urls'] ? 'on' : 'off' ) );
+
+		self::execute();
+	}
+
+	/**
+	 * Continue a restore that paused, or that was killed without pausing.
+	 *
+	 * Fired by the watchdog event `Restore_Status` keeps scheduled ahead of the
+	 * run, which is what makes a hard kill survivable: the dying process cannot
+	 * reschedule itself, so the event has to already exist.
+	 */
+	public static function resume() {
+		$status = Restore_Status::get();
+		if ( null === $status || in_array( $status['step'], Restore_Status::TERMINAL_STEPS, true ) ) {
+			Restore_Status::disarm_watchdog();
+			return;
+		}
+
+		Restore_Status::begin_tick( isset( $status['log'] ) && is_array( $status['log'] ) ? $status['log'] : array() );
+		Restore_Status::log( sprintf( 'Resuming at step "%s".', $status['step'] ) );
+		self::execute();
+	}
+
+	/**
+	 * Run as much of the job as this tick has time for.
+	 *
+	 * Never throws: every failure is reported to the hub and recorded locally,
+	 * because a restore that fails silently is indistinguishable from one that
+	 * is still running.
+	 */
+	private static function execute() {
 		@set_time_limit( 0 ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.PHP.DiscouragedPHPFunctions.runtime_configuration_set_time_limit, Squiz.PHP.DiscouragedFunctions.Discouraged -- a full-site restore routinely outlasts the host's default max_execution_time; this runs in a background wp-cron event, not a user-facing request.
 		ignore_user_abort( true );
 
-		$passphrase = (string) Settings_Store::get( 'backup.passphrase' );
-		if ( '' === $passphrase ) {
-			self::fail( $result_url, $token, $restore_id, 'No backup passphrase is set on the site.' );
-			return;
-		}
-		if ( ! Cipher::is_supported() || ! class_exists( 'ZipArchive' ) ) {
-			self::fail( $result_url, $token, $restore_id, 'Server is missing ZipArchive or libsodium.' );
+		$status = Restore_Status::get();
+		if ( null === $status ) {
 			return;
 		}
 
-		$work = self::work_dir();
-		$enc  = $work . '/backup.enc';
-		$zip  = $work . '/archive.zip';
-		$sql  = $work . '/database.sql';
+		$job    = isset( $status['job'] ) && is_array( $status['job'] ) ? $status['job'] : array();
+		$maint  = false;
+		$paused = false;
 
 		try {
-			$error = null;
-			if ( ! Downloader::download( $download_url, $token, $enc, $error ) ) {
-				throw new \RuntimeException( $error ? $error : 'Could not download the backup from the hub.' );
-			}
-
-			Cipher::decrypt_file( $enc, $zip, $passphrase );
-			$manifest = self::manifest_from_zip( $zip );
-
-			$old_url = isset( $manifest['home_url'] ) ? $manifest['home_url'] : '';
-			$new_url = untrailingslashit( home_url() );
-
-			// Database.
-			self::extract_member( $zip, 'database.sql', $sql );
-			$db = Database_Importer::import( $sql );
-
-			// Files. Skipped entirely for a database-only restore: the point of
-			// that scope is to leave every plugin, theme and core update made
-			// since the backup exactly where it is.
-			$files = self::SCOPE_DATABASE === $scope
-				? array(
-					'restored' => 0,
-					'skipped'  => 0,
-					'scope'    => self::SCOPE_DATABASE,
-				)
-				: File_Restorer::restore( $zip, ABSPATH );
-
-			// URL rewrite (serialization-safe), only if the hub asked for it AND
-			// the backup's site URL actually differs from this one -- same-site
-			// restores are normally a no-op here even when rewrite is requested.
-			$urls = array(
-				'tables' => 0,
-				'cells'  => 0,
-			);
-			if ( $rewrite_urls && $old_url && untrailingslashit( $old_url ) !== $new_url ) {
-				$urls = Url_Rewriter::replace( untrailingslashit( $old_url ), $new_url );
-			}
-
-			$report = array(
-				'old_url'      => $old_url,
-				'new_url'      => $new_url,
-				// What was actually restored, not what was asked for: an older
-				// build ignores the parameter entirely, so the hub has to be
-				// told rather than assume.
-				'scope'        => $scope,
-				'db'           => $db,
-				'files'        => $files,
-				'urls'         => $urls,
-				'rewrite_urls' => (bool) $rewrite_urls,
-				'prefix_warn'  => self::prefix_warning( $manifest ),
-			);
-
-			Settings_Store::save(
-				array(
-					'restore' => array(
-						'last_result' => array(
-							'time'       => time(),
-							'restore_id' => (int) $restore_id,
-							'report'     => $report,
-						),
-					),
-				)
-			);
-			Audit_Log::record( Audit_Log::RESTORE_SUCCEEDED, array( 'restore_id' => (int) $restore_id ) );
-			Downloader::report_result(
-				$result_url,
-				$token,
-				array(
-					'status' => 'success',
-					'report' => $report,
-				)
-			);
+			$paused = self::phases( $status, $job, $maint );
 		} catch ( \Throwable $e ) {
-			self::fail( $result_url, $token, $restore_id, $e->getMessage() );
+			self::fail( $job, $e->getMessage() );
+			self::maintenance_mode( false );
+			self::cleanup_work_dir();
+			return;
 		} finally {
-			self::cleanup( array( $enc, $zip, $sql ), $work );
+			// Always lifted at the end of a tick — see the class docblock: a lock
+			// held between ticks would stop the cron run that resumes the job.
+			if ( $maint ) {
+				self::maintenance_mode( false );
+			}
 		}
+
+		if ( $paused ) {
+			Restore_Status::arm_watchdog();
+			// Ask wp-cron to come back promptly rather than waiting for traffic.
+			wp_schedule_single_event( time(), self::CRON_HOOK_RESUME );
+			spawn_cron();
+		}
+	}
+
+	/**
+	 * Walk the phases from wherever the cursor left off.
+	 *
+	 * @param array $status Stored status.
+	 * @param array $job    Job description.
+	 * @param bool  $maint  Out param: whether maintenance mode was entered.
+	 * @return bool True when the tick paused and should be resumed.
+	 * @throws \RuntimeException On any unrecoverable failure.
+	 */
+	private static function phases( array $status, array $job, &$maint ) {
+		$work   = self::work_dir( $status );
+		$enc    = $work . '/backup.enc';
+		$zip    = $work . '/archive.zip';
+		$sql    = $work . '/database.sql';
+		$report = isset( $status['report'] ) && is_array( $status['report'] ) ? $status['report'] : array();
+		$cursor = isset( $status['cursor'] ) && is_array( $status['cursor'] ) ? $status['cursor'] : array();
+		$step   = isset( $status['step'] ) ? (string) $status['step'] : Restore_Status::STEP_STARTING;
+
+		$scope      = self::normalize_scope( isset( $job['scope'] ) ? $job['scope'] : self::SCOPE_FULL );
+		$files_mode = self::normalize_files_mode( isset( $job['files_mode'] ) ? $job['files_mode'] : File_Restorer::MODE_MERGE );
+		$do_files   = self::SCOPE_DATABASE !== $scope;
+
+		$log   = static function ( $line ) {
+			Restore_Status::log( $line );
+		};
+		$pause = static function () {
+			return Restore_Status::tick_expired();
+		};
+
+		// ---- Pre-flight -----------------------------------------------------
+		if ( self::before( $step, Restore_Status::STEP_DOWNLOAD ) ) {
+			Restore_Status::update( array( 'step' => Restore_Status::STEP_CHECKING ) );
+			$report = array_merge( $report, self::preflight( $job ) );
+			Restore_Status::update( array( 'report' => $report ) );
+			$step = Restore_Status::STEP_DOWNLOAD;
+		}
+
+		// ---- Download -------------------------------------------------------
+		if ( self::before( $step, Restore_Status::STEP_DECRYPT ) ) {
+			Restore_Status::save_cursor( Restore_Status::STEP_DOWNLOAD, array() );
+			if ( ! is_file( $enc ) || ! filesize( $enc ) ) {
+				Restore_Status::log( 'Downloading the encrypted backup from the hub.' );
+				$error = null;
+				if ( ! Downloader::download( $job['download_url'], $job['download_token'], $enc, $error ) ) {
+					throw new \RuntimeException( esc_html( $error ? $error : 'Could not download the backup from the hub.' ) );
+				}
+			}
+
+			$verify_error = null;
+			$verified     = Downloader::verify( $enc, isset( $job['ciphertext_sha256'] ) ? $job['ciphertext_sha256'] : '', $verify_error );
+			if ( false === $verified ) {
+				throw new \RuntimeException( esc_html( (string) $verify_error ) );
+			}
+			// null means the hub told us no digest — "no opinion", not "failed".
+			$report['blob_verified'] = ( true === $verified );
+			Restore_Status::log(
+				true === $verified
+					? 'Downloaded backup verified against the digest the hub recorded.'
+					: 'This hub did not send a digest for the backup, so its contents could not be checked before use.'
+			);
+			$step = Restore_Status::STEP_DECRYPT;
+		}
+
+		// ---- Decrypt --------------------------------------------------------
+		if ( self::before( $step, Restore_Status::STEP_DATABASE ) ) {
+			Restore_Status::save_cursor( Restore_Status::STEP_DECRYPT, array() );
+			if ( ! is_file( $zip ) || ! filesize( $zip ) ) {
+				self::require_space( dirname( $zip ), (int) @filesize( $enc ), 'decrypt the backup' ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+				Restore_Status::log( 'Decrypting the backup.' );
+				Cipher::decrypt_file( $enc, $zip, (string) Settings_Store::get( 'backup.passphrase' ) );
+			}
+
+			$manifest = self::manifest_from_zip( $zip );
+			self::check_prefix( $manifest );
+
+			$report['old_url']      = isset( $manifest['home_url'] ) ? $manifest['home_url'] : '';
+			$report['new_url']      = untrailingslashit( home_url() );
+			$report['scope']        = $scope;
+			$report['rewrite_urls'] = ! empty( $job['rewrite_urls'] );
+			$report['manifest']     = array(
+				'created_at' => isset( $manifest['created_at'] ) ? $manifest['created_at'] : '',
+				'wp_version' => isset( $manifest['wp_version'] ) ? $manifest['wp_version'] : '',
+				'agent'      => isset( $manifest['plugin_version'] ) ? $manifest['plugin_version'] : '',
+			);
+			Restore_Status::update( array( 'report' => $report ) );
+
+			// The blob is no longer needed, and it is the largest thing on disk.
+			if ( is_file( $enc ) ) {
+				@unlink( $enc ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.unlink_unlink
+			}
+
+			$step   = Restore_Status::STEP_DATABASE;
+			$cursor = array();
+		}
+
+		// ---- Database -------------------------------------------------------
+		if ( self::before( $step, Restore_Status::STEP_FILES ) ) {
+			if ( ! is_file( $sql ) || ! filesize( $sql ) ) {
+				self::extract_member( $zip, 'database.sql', $sql );
+			}
+
+			global $wpdb;
+			$maint = self::maintenance_mode( true );
+
+			$result = Database_Importer::import(
+				$sql,
+				array(
+					'atomic'        => ! empty( $report['atomic_possible'] ),
+					'options_table' => $wpdb->options,
+					'cursor'        => $cursor,
+					'should_pause'  => $pause,
+					'log'           => $log,
+					'on_progress'   => static function ( $c ) {
+						Restore_Status::save_cursor( Restore_Status::STEP_DATABASE, $c );
+					},
+				)
+			);
+
+			$report['db'] = self::db_report( $result );
+			Restore_Status::update( array( 'report' => $report ) );
+
+			if ( empty( $result['done'] ) ) {
+				Restore_Status::save_cursor( Restore_Status::STEP_DATABASE, $result['cursor'] );
+				return true;
+			}
+
+			self::maintenance_mode( false );
+			$maint = false;
+
+			if ( is_file( $sql ) ) {
+				@unlink( $sql ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.unlink_unlink
+			}
+
+			$step   = Restore_Status::STEP_FILES;
+			$cursor = array();
+			Restore_Status::save_cursor( $step, $cursor );
+		}
+
+		// ---- Files ----------------------------------------------------------
+		if ( self::before( $step, Restore_Status::STEP_URLS ) ) {
+			if ( $do_files ) {
+				if ( empty( $cursor ) ) {
+					self::require_space( ABSPATH, self::uncompressed_bytes( $zip ), 'write the restored files' );
+				}
+
+				$result = File_Restorer::restore(
+					$zip,
+					ABSPATH,
+					array(
+						'mode'         => $files_mode,
+						'cursor'       => $cursor,
+						'should_pause' => $pause,
+						'log'          => $log,
+						'on_progress'  => static function ( $c ) {
+							Restore_Status::save_cursor( Restore_Status::STEP_FILES, $c );
+						},
+					)
+				);
+
+				$report['files'] = self::files_report( $result );
+				Restore_Status::update( array( 'report' => $report ) );
+
+				if ( empty( $result['done'] ) ) {
+					Restore_Status::save_cursor( Restore_Status::STEP_FILES, $result['cursor'] );
+					return true;
+				}
+			} else {
+				// Database-only. `written` (not `restored`) is the key the hub
+				// reads and the one `Restore.report` has always documented.
+				$report['files'] = array(
+					'written'         => 0,
+					'skipped'         => 0,
+					'skipped_reasons' => array(),
+					'deleted'         => 0,
+					'freed'           => 0,
+					'mode'            => 'none',
+					'scope'           => self::SCOPE_DATABASE,
+				);
+				Restore_Status::log( 'Database-only restore: every file on disk was left exactly as it was.' );
+			}
+
+			$step   = Restore_Status::STEP_URLS;
+			$cursor = array();
+			Restore_Status::save_cursor( $step, $cursor );
+		}
+
+		// ---- URL rewrite ----------------------------------------------------
+		if ( self::before( $step, Restore_Status::STEP_FINISHING ) ) {
+			$pairs = ! empty( $job['rewrite_urls'] ) ? self::rewrite_pairs( self::manifest_from_zip( $zip ) ) : array();
+
+			if ( $pairs ) {
+				if ( empty( $cursor ) ) {
+					Restore_Status::log( sprintf( 'Rewriting %d address pair(s) across the database.', count( $pairs ) ) );
+					foreach ( $pairs as $pair ) {
+						Restore_Status::log( sprintf( '  %s: %s → %s', $pair[2], $pair[0], $pair[1] ) );
+					}
+				}
+
+				$result = Url_Rewriter::replace_pairs(
+					$pairs,
+					array(
+						'cursor'       => $cursor,
+						'should_pause' => $pause,
+						'log'          => $log,
+						'on_progress'  => static function ( $c ) {
+							Restore_Status::save_cursor( Restore_Status::STEP_URLS, $c );
+						},
+					)
+				);
+
+				$report['urls'] = array(
+					'tables'       => $result['tables'],
+					'cells'        => $result['cells'],
+					'cells_failed' => $result['cells_failed'],
+					'pairs'        => $result['pairs'],
+				);
+				Restore_Status::update( array( 'report' => $report ) );
+
+				if ( empty( $result['done'] ) ) {
+					Restore_Status::save_cursor( Restore_Status::STEP_URLS, $result['cursor'] );
+					return true;
+				}
+			} else {
+				$report['urls'] = array(
+					'tables'       => 0,
+					'cells'        => 0,
+					'cells_failed' => 0,
+					'pairs'        => 0,
+				);
+			}
+
+			$step   = Restore_Status::STEP_FINISHING;
+			$cursor = array();
+			Restore_Status::save_cursor( $step, $cursor );
+		}
+
+		// ---- Finish ---------------------------------------------------------
+		Restore_Status::update( array( 'step' => Restore_Status::STEP_FINISHING ) );
+
+		$report['post']        = Post_Restore::run(
+			array(
+				'database' => true,
+				'files'    => $do_files,
+				'log'      => $log,
+			)
+		);
+		$report['maintenance'] = \JGMaintenance\Client\Maintenance_State::collect();
+		$report['log']         = Restore_Status::log_lines();
+
+		Settings_Store::save(
+			array(
+				'restore' => array(
+					'last_result' => array(
+						'time'       => time(),
+						'restore_id' => (int) $job['restore_id'],
+						'report'     => $report,
+					),
+				),
+			)
+		);
+
+		$failed = isset( $report['db']['failed'] ) ? (int) $report['db']['failed'] : 0;
+		Audit_Log::record(
+			Audit_Log::RESTORE_SUCCEEDED,
+			array(
+				'restore_id' => (int) $job['restore_id'],
+				'scope'      => $scope,
+				'files_mode' => $do_files ? $files_mode : 'none',
+				'db_failed'  => $failed,
+			)
+		);
+		Restore_Status::finish( $report );
+		Restore_Status::log( $failed > 0 ? sprintf( 'Restore finished with %d database error(s).', $failed ) : 'Restore finished cleanly.' );
+
+		Downloader::report_result(
+			$job['result_url'],
+			$job['download_token'],
+			array(
+				'status' => 'success',
+				'report' => $report,
+			)
+		);
+
+		self::cleanup_work_dir();
+		return false;
+	}
+
+	/**
+	 * Checks that must pass before anything is written or dropped.
+	 *
+	 * @param array $job Job description.
+	 * @return array Fields to merge into the report.
+	 * @throws \RuntimeException When the restore must not proceed.
+	 */
+	private static function preflight( array $job ) {
+		$passphrase = (string) Settings_Store::get( 'backup.passphrase' );
+		if ( '' === $passphrase ) {
+			throw new \RuntimeException( 'No backup passphrase is set on the site.' );
+		}
+		if ( ! Cipher::is_supported() || ! class_exists( 'ZipArchive' ) ) {
+			throw new \RuntimeException( 'Server is missing ZipArchive or libsodium.' );
+		}
+
+		// Two copies of the blob live on disk at once (encrypted + decrypted), so
+		// twice its size is the floor before the first byte is fetched.
+		$expected = isset( $job['size_bytes'] ) ? (int) $job['size_bytes'] : 0;
+		if ( $expected > 0 ) {
+			self::require_space( self::uploads_base(), $expected * 2, 'download and decrypt the backup' );
+		}
+
+		$caps    = Db_Capabilities::probe();
+		$refusal = Db_Capabilities::refusal( $caps );
+		if ( '' !== $refusal ) {
+			throw new \RuntimeException( esc_html( $refusal ) );
+		}
+
+		Restore_Status::log(
+			sprintf(
+				'Database privileges: create %s, drop %s, rename %s.',
+				$caps['create'] ? 'yes' : 'no',
+				$caps['drop'] ? 'yes' : 'no',
+				$caps['rename'] ? 'yes' : 'no'
+			)
+		);
+		if ( empty( $caps['rename'] ) ) {
+			Restore_Status::log( 'This database user cannot rename tables, so the restore cannot be atomic: a failure partway through will leave the database partly restored.' );
+		}
+
+		return array(
+			'atomic_possible' => ! empty( $caps['rename'] ),
+		);
+	}
+
+	/**
+	 * Refuse when the backup's table prefix is not this install's.
+	 *
+	 * The dump carries literal table names, so importing it under a different
+	 * prefix creates a complete second copy of the database that nothing reads,
+	 * while `wp-config.php` goes on pointing at the untouched original — a restore
+	 * that changes nothing a visitor can see and reports success. A mismatch on a
+	 * same-site restore means somebody edited `wp-config.php` since the backup,
+	 * which is a decision a restore must not silently reverse.
+	 *
+	 * @param array $manifest Backup manifest.
+	 * @throws \RuntimeException When the prefixes differ.
+	 */
+	private static function check_prefix( array $manifest ) {
+		global $wpdb;
+
+		$backup_prefix = isset( $manifest['table_prefix'] ) ? (string) $manifest['table_prefix'] : '';
+		if ( '' === $backup_prefix || $backup_prefix === $wpdb->prefix ) {
+			return;
+		}
+
+		throw new \RuntimeException(
+			esc_html(
+				sprintf(
+					'This backup\'s tables are named "%1$s…" but the site now uses "%2$s…". Restoring it would build a second copy of the database that WordPress does not read, so nothing was changed. Set $table_prefix in wp-config.php back to "%1$s" and try again.',
+					$backup_prefix,
+					$wpdb->prefix
+				)
+			)
+		);
+	}
+
+	/**
+	 * The address pairs to rewrite, longest-needle-first ordering handled by the
+	 * rewriter.
+	 *
+	 * Three pairs, not one. `home_url` alone leaves a WordPress-in-a-subdirectory
+	 * install with its admin address still pointing at the old domain, and leaves
+	 * the old absolute filesystem path in every plugin that stored one — which
+	 * after a host move names a directory that no longer exists.
+	 *
+	 * @param array $manifest Backup manifest.
+	 * @return array Array of array( from, to, label ).
+	 */
+	private static function rewrite_pairs( array $manifest ) {
+		$pairs = array();
+
+		$old_home = isset( $manifest['home_url'] ) ? untrailingslashit( (string) $manifest['home_url'] ) : '';
+		$new_home = untrailingslashit( home_url() );
+		if ( '' !== $old_home && $old_home !== $new_home ) {
+			$pairs[] = array( $old_home, $new_home, 'home URL' );
+		}
+
+		$old_site = isset( $manifest['site_url'] ) ? untrailingslashit( (string) $manifest['site_url'] ) : '';
+		$new_site = untrailingslashit( site_url() );
+		if ( '' !== $old_site && $old_site !== $new_site ) {
+			$pairs[] = array( $old_site, $new_site, 'WordPress address' );
+		}
+
+		// Trailing slashes are trimmed off both sides: replacing "/old/root/"
+		// with "/new/root" (or the reverse) is how a rewrite leaves a doubled or
+		// missing separator in every path it touches.
+		$old_path = isset( $manifest['abspath'] ) ? untrailingslashit( wp_normalize_path( (string) $manifest['abspath'] ) ) : '';
+		$new_path = untrailingslashit( wp_normalize_path( ABSPATH ) );
+		if ( '' !== $old_path && $old_path !== $new_path ) {
+			$pairs[] = array( $old_path, $new_path, 'site directory' );
+		}
+
+		return $pairs;
+	}
+
+	/**
+	 * Normalise the importer's result into the report's `db` block.
+	 *
+	 * @param array $result Importer result.
+	 * @return array
+	 */
+	private static function db_report( array $result ) {
+		return array(
+			// `statements` has always meant "executed"; it used to be
+			// incremented for failures too, which read on the hub as success.
+			'statements'       => (int) $result['statements'],
+			'attempted'        => (int) $result['attempted'],
+			'failed'           => (int) $result['failed'],
+			'tables'           => (int) $result['tables'],
+			'views'            => (int) $result['views'],
+			'routines'         => (int) $result['routines'],
+			'routines_failed'  => (int) $result['routines_failed'],
+			'oversized'        => (int) $result['oversized'],
+			'errors'           => $result['errors'],
+			'errors_truncated' => ! empty( $result['errors_truncated'] ),
+			'atomic'           => ! empty( $result['atomic'] ),
+			'atomic_skipped'   => $result['atomic_skipped'],
+		);
+	}
+
+	/**
+	 * Normalise the file restorer's result into the report's `files` block.
+	 *
+	 * @param array $result File restorer result.
+	 * @return array
+	 */
+	private static function files_report( array $result ) {
+		return array(
+			'written'         => (int) $result['written'],
+			'skipped'         => (int) $result['skipped'],
+			'skipped_reasons' => $result['skipped_reasons'],
+			'deleted'         => (int) $result['deleted'],
+			'freed'           => (int) $result['freed'],
+			'outside_root'    => (int) $result['outside_root'],
+			'mode'            => (string) $result['mode'],
+		);
+	}
+
+	/**
+	 * Whether the run has not yet reached a given step.
+	 *
+	 * @param string $step   Current step.
+	 * @param string $target Step to compare against.
+	 * @return bool
+	 */
+	private static function before( $step, $target ) {
+		$order = array(
+			Restore_Status::STEP_STARTING  => 0,
+			Restore_Status::STEP_CHECKING  => 1,
+			Restore_Status::STEP_DOWNLOAD  => 2,
+			Restore_Status::STEP_DECRYPT   => 3,
+			Restore_Status::STEP_DATABASE  => 4,
+			Restore_Status::STEP_FILES     => 5,
+			Restore_Status::STEP_URLS      => 6,
+			Restore_Status::STEP_FINISHING => 7,
+		);
+
+		$at = isset( $order[ $step ] ) ? $order[ $step ] : 0;
+		$to = isset( $order[ $target ] ) ? $order[ $target ] : 0;
+		return $at < $to;
+	}
+
+	/**
+	 * Refuse a phase that cannot fit on disk.
+	 *
+	 * The backup half of this landed first (`Backup_Manager` refuses when free
+	 * space is under twice the last encrypted size); the restore never got the
+	 * counterpart, and it is the side where running out is unrecoverable. An
+	 * unreadable `disk_free_space()` proceeds rather than blocking the restore on
+	 * a number we could not get — the same call the backup side made.
+	 *
+	 * @param string $path   Directory whose filesystem is measured.
+	 * @param int    $needed Bytes required.
+	 * @param string $what   What the space is for, for the error text.
+	 * @throws \RuntimeException When there is demonstrably not enough room.
+	 */
+	private static function require_space( $path, $needed, $what ) {
+		if ( $needed <= 0 ) {
+			return;
+		}
+
+		$free = @disk_free_space( $path ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+		if ( ! is_numeric( $free ) || $free <= 0 ) {
+			return;
+		}
+
+		$required = (int) ( $needed * self::DISK_MARGIN );
+		if ( $free >= $required ) {
+			Restore_Status::log( sprintf( 'Disk check for %s: %s free, %s needed.', $what, size_format( (int) $free ), size_format( $required ) ) );
+			return;
+		}
+
+		throw new \RuntimeException(
+			esc_html(
+				sprintf(
+					'Not enough disk space to %1$s: %2$s free, about %3$s needed. Nothing was changed.',
+					$what,
+					size_format( (int) $free ),
+					size_format( $required )
+				)
+			)
+		);
+	}
+
+	/**
+	 * Total uncompressed size of the archive's `files/` entries.
+	 *
+	 * @param string $zip_path Archive path.
+	 * @return int Bytes, or 0 if the archive cannot be read.
+	 */
+	private static function uncompressed_bytes( $zip_path ) {
+		$zip = new ZipArchive();
+		if ( true !== $zip->open( $zip_path ) ) {
+			return 0;
+		}
+
+		$total = 0;
+		for ( $i = 0; $i < $zip->numFiles; $i++ ) {
+			$stat = $zip->statIndex( $i );
+			if ( is_array( $stat ) && isset( $stat['name'], $stat['size'] ) && 0 === strpos( $stat['name'], 'files/' ) ) {
+				$total += (int) $stat['size'];
+			}
+		}
+		$zip->close();
+
+		return $total;
 	}
 
 	/**
 	 * Record and report a restore failure.
 	 *
-	 * @param string $result_url Hub result URL.
-	 * @param string $token      Restore token.
-	 * @param int    $restore_id Hub-side restore id.
-	 * @param string $reason     Human-readable error.
+	 * @param array  $job    Job description.
+	 * @param string $reason Human-readable error.
 	 */
-	private static function fail( $result_url, $token, $restore_id, $reason ) {
+	private static function fail( array $job, $reason ) {
+		$report = array();
+		$status = Restore_Status::get();
+		if ( is_array( $status ) && isset( $status['report'] ) && is_array( $status['report'] ) ) {
+			$report = $status['report'];
+		}
+		$report['log'] = Restore_Status::log_lines();
+
+		Restore_Status::log( 'Restore failed: ' . $reason );
+		Restore_Status::fail( $reason, $report );
+
 		Audit_Log::record(
 			Audit_Log::RESTORE_FAILED,
 			array(
-				'restore_id' => (int) $restore_id,
+				'restore_id' => isset( $job['restore_id'] ) ? (int) $job['restore_id'] : 0,
 				'error'      => $reason,
 			)
 		);
 		Downloader::report_result(
-			$result_url,
-			$token,
+			isset( $job['result_url'] ) ? $job['result_url'] : '',
+			isset( $job['download_token'] ) ? $job['download_token'] : '',
 			array(
 				'status' => 'failed',
 				'error'  => $reason,
+				'report' => $report,
 			)
 		);
 	}
@@ -260,33 +885,53 @@ class Restore_Manager {
 	}
 
 	/**
-	 * Warn when the backup's table prefix differs from this install's.
+	 * Enter or leave WordPress' own maintenance mode.
 	 *
-	 * @param array $manifest Backup manifest.
-	 * @return string Empty string if no issue.
+	 * Written and removed exactly as core's `wp_maintenance()` reads it: raw file
+	 * operations at the web root, silenced so a read-only root cannot fatal the
+	 * restore. Core ignores a lock older than ten minutes, which means a lock left
+	 * behind by a killed tick expires on its own — and until it does, it is the
+	 * `maintenance` state the health snapshot already reports and `Repair_Manager`
+	 * already clears.
+	 *
+	 * @param bool $enable Whether to enter (true) or leave (false).
+	 * @return bool Whether the lock is now believed to be in place.
 	 */
-	private static function prefix_warning( array $manifest ) {
-		global $wpdb;
-		$backup_prefix = isset( $manifest['table_prefix'] ) ? $manifest['table_prefix'] : '';
-		if ( $backup_prefix && $backup_prefix !== $wpdb->prefix ) {
-			return sprintf(
-				'Backup table prefix "%s" differs from this install\'s "%s". Set $table_prefix in wp-config.php to "%s" so WordPress sees the restored tables.',
-				$backup_prefix,
-				$wpdb->prefix,
-				$backup_prefix
-			);
+	private static function maintenance_mode( $enable ) {
+		$file = ABSPATH . '.maintenance';
+
+		// phpcs:disable WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions, PluginCheck.CodeAnalysis.WriteFile.ABSPATHDetected -- the .maintenance sentinel must live at ABSPATH root exactly as core's wp_maintenance() reads it; wp_upload_dir() is not where WordPress looks for it.
+		if ( $enable ) {
+			$written = @file_put_contents( $file, '<?php $upgrading = ' . time() . '; ?>' );
+			return false !== $written;
 		}
-		return '';
+		if ( file_exists( $file ) ) {
+			@unlink( $file );
+		}
+		// phpcs:enable WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions, PluginCheck.CodeAnalysis.WriteFile.ABSPATHDetected
+		return false;
 	}
 
 	/**
-	 * Ensure and return a protected working directory for restore artifacts.
+	 * The uploads base directory, where restore working files live.
 	 *
 	 * @return string
 	 */
-	private static function work_dir() {
+	private static function uploads_base() {
 		$uploads = wp_upload_dir();
-		$base    = trailingslashit( $uploads['basedir'] ) . 'bulw-restore';
+		return trailingslashit( $uploads['basedir'] ) . 'bulw-restore';
+	}
+
+	/**
+	 * The working directory for this run, creating and recording it on the first
+	 * tick and reusing it on every later one — the decrypted archive is the most
+	 * expensive thing here to produce twice.
+	 *
+	 * @param array $status Stored status.
+	 * @return string
+	 */
+	private static function work_dir( array $status ) {
+		$base = self::uploads_base();
 
 		if ( ! is_dir( $base ) ) {
 			wp_mkdir_p( $base );
@@ -294,23 +939,74 @@ class Restore_Manager {
 			file_put_contents( $base . '/index.html', '' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
 		}
 
+		$work = isset( $status['work_dir'] ) ? (string) $status['work_dir'] : '';
+		if ( '' !== $work && is_dir( $work ) ) {
+			return $work;
+		}
+
+		// Nothing else is running (the status row is the mutex), so any leftover
+		// work directory belongs to a dead run and is holding a plaintext copy of
+		// a site — the same argument as Backup_Manager::reap_orphaned_work_dirs().
+		self::reap_orphans( $base );
+
 		$work = $base . '/work-' . wp_generate_password( 8, false, false );
 		wp_mkdir_p( $work );
+		Restore_Status::update( array( 'work_dir' => $work ) );
 		return $work;
 	}
 
 	/**
-	 * Delete working files and the work directory itself.
+	 * Delete work-* directories left by runs that died without cleaning up.
 	 *
-	 * @param array  $files Absolute file paths.
-	 * @param string $work  Work directory to remove.
+	 * @param string $base Restore working base directory.
 	 */
-	private static function cleanup( array $files, $work ) {
-		foreach ( $files as $file ) {
-			if ( $file && is_file( $file ) ) {
-				@unlink( $file ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.unlink_unlink
+	private static function reap_orphans( $base ) {
+		$entries = @scandir( $base ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.file_system_operations_scandir
+		foreach ( (array) $entries as $entry ) {
+			if ( 0 !== strpos( (string) $entry, 'work-' ) ) {
+				continue;
+			}
+			$path = $base . '/' . $entry;
+			if ( is_dir( $path ) ) {
+				self::delete_dir( $path );
+				Restore_Status::log( 'Removed a leftover working directory from a run that did not finish: ' . $entry );
 			}
 		}
-		@rmdir( $work ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.file_system_operations_rmdir
+	}
+
+	/**
+	 * Remove this run's working directory and everything in it.
+	 */
+	private static function cleanup_work_dir() {
+		$status = Restore_Status::get();
+		$work   = ( is_array( $status ) && isset( $status['work_dir'] ) ) ? (string) $status['work_dir'] : '';
+		if ( '' !== $work && is_dir( $work ) ) {
+			self::delete_dir( $work );
+		}
+	}
+
+	/**
+	 * Recursively delete a directory.
+	 *
+	 * @param string $path Absolute directory path.
+	 */
+	private static function delete_dir( $path ) {
+		try {
+			$iterator = new \RecursiveIteratorIterator(
+				new \RecursiveDirectoryIterator( $path, \FilesystemIterator::SKIP_DOTS | \FilesystemIterator::UNIX_PATHS ),
+				\RecursiveIteratorIterator::CHILD_FIRST,
+				\RecursiveIteratorIterator::CATCH_GET_CHILD
+			);
+			foreach ( $iterator as $item ) {
+				if ( $item->isDir() ) {
+					@rmdir( (string) $item->getPathname() ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.file_system_operations_rmdir
+				} else {
+					@unlink( (string) $item->getPathname() ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.unlink_unlink
+				}
+			}
+		} catch ( \Throwable $e ) {
+			return;
+		}
+		@rmdir( $path ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.file_system_operations_rmdir
 	}
 }

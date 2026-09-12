@@ -7,6 +7,37 @@
  * directory plus its working directories are skipped so the code executing the
  * restore isn't pulled out from under itself.
  *
+ * **Two modes, and the difference matters more than it looks.**
+ *
+ * `merge` (the default, and the only behaviour before 1.22.0) writes the
+ * archive's files over the live tree and leaves everything else alone. That is
+ * the right default: a restore is usually undoing a bad edit or a broken update,
+ * and deleting this month's uploads or a plugin installed last week to achieve
+ * it would be a far worse outcome than leaving a stale file behind.
+ *
+ * `replace` additionally deletes files the backup does not contain, under the
+ * directories where third-party code lives. It exists because the *other* reason
+ * to restore is undoing a compromise, and a merge restore does not undo one: the
+ * attacker's files are all still on disk afterwards, the site is reinfected the
+ * moment one of them is requested, and the restore reports success. An agency
+ * reasonably reads "restored from a clean backup" as "the attacker's files are
+ * gone".
+ *
+ * Three deliberate limits on `replace`:
+ *
+ * - It applies to `wp-content/{plugins,themes,mu-plugins}` only. Uploads are
+ *   always merged — "delete everything added since the backup" is at its most
+ *   expensive in a client's media library, and malware that lives only in
+ *   `uploads` cannot execute on a correctly configured server anyway.
+ * - It never prunes a directory the archive has no entries for. A backup taken
+ *   with `wp-content/plugins` excluded would otherwise delete every plugin on
+ *   the site, which is the single most destructive bug this feature could have.
+ * - It prunes file by file rather than moving whole directories aside, because
+ *   `wp-content/plugins` contains *this plugin* — the code currently executing
+ *   the restore. UpdraftPlus can move the directory wholesale because its own
+ *   restore runs from an already-loaded process it is willing to lose; ours has
+ *   to survive to report the outcome.
+ *
  * @package JGMaintenance
  */
 
@@ -21,12 +52,40 @@ defined( 'ABSPATH' ) || exit;
  */
 class File_Restorer {
 
+	/** Write the archive's files over the live tree; leave everything else. */
+	const MODE_MERGE = 'merge';
+
+	/** Also delete files the backup does not contain, under the managed roots. */
+	const MODE_REPLACE = 'replace';
+
+	/** Entries written between progress reports (and therefore cursor saves). */
+	const PROGRESS_EVERY = 500;
+
 	/**
-	 * Filenames (relative to the site root) never restored.
+	 * Coerce a files mode to one this build understands.
+	 *
+	 * **The polarity here is the opposite of `Restore_Manager::normalize_scope()`,
+	 * and that is on purpose.** An unrecognised *scope* becomes `full`, because a
+	 * build that cannot recognise a scope must do the most work — skipping work
+	 * the caller expected loses a restore. An unrecognised *files mode* becomes
+	 * `merge`, because here the extra work is *deletion*: doing it on the strength
+	 * of a parameter we failed to parse would delete a client's files. The hub
+	 * therefore refuses to ask an agent that predates this rather than letting it
+	 * fall back (`restores.MIN_FILES_MODE_VERSION`).
+	 *
+	 * @param string $mode Requested mode.
+	 * @return string
+	 */
+	public static function normalize_mode( $mode ) {
+		return self::MODE_REPLACE === $mode ? self::MODE_REPLACE : self::MODE_MERGE;
+	}
+
+	/**
+	 * Paths (relative to the site root) never written and never pruned.
 	 *
 	 * @return array
 	 */
-	private static function protected_paths() {
+	public static function protected_paths() {
 		return array(
 			'wp-config.php',
 			'wp-content/plugins/bulwarden', // don't overwrite ourselves mid-run.
@@ -36,17 +95,48 @@ class File_Restorer {
 	}
 
 	/**
-	 * Extract every `files/...` entry from the archive into $dest_root.
+	 * Directories `replace` mode may prune. Everything else is merged even in
+	 * replace mode.
+	 *
+	 * @return array
+	 */
+	public static function managed_roots() {
+		return array(
+			'wp-content/plugins',
+			'wp-content/mu-plugins',
+			'wp-content/themes',
+		);
+	}
+
+	/**
+	 * Extract every `files/...` entry from the archive into $dest_root, and in
+	 * replace mode prune what the archive does not contain.
 	 *
 	 * @param string $zip_path  Path to the decrypted .zip archive.
-	 * @param string $dest_root Destination root (defaults to ABSPATH).
-	 * @return array{written:int,skipped:int}
+	 * @param string $dest_root Destination root (normally ABSPATH).
+	 * @param array  $opts      {
+	 *     Restore options.
+	 *
+	 *     @type string   $mode         self::MODE_MERGE or self::MODE_REPLACE.
+	 *     @type array    $cursor       Resumption state from a previous return.
+	 *     @type callable $should_pause Returns true when this tick is out of time.
+	 *     @type callable $on_progress  Called with ( array $cursor, array $stats ).
+	 *     @type callable $log          Called with one line of plain text.
+	 * }
+	 * @return array The report, including `done` and `cursor`.
 	 * @throws \RuntimeException On failure.
 	 */
-	public static function restore( $zip_path, $dest_root ) {
+	public static function restore( $zip_path, $dest_root, array $opts = array() ) {
 		if ( ! class_exists( 'ZipArchive' ) ) {
 			throw new \RuntimeException( 'The ZipArchive PHP extension is required to restore files.' );
 		}
+
+		$mode         = self::normalize_mode( isset( $opts['mode'] ) ? $opts['mode'] : self::MODE_MERGE );
+		$should_pause = isset( $opts['should_pause'] ) && is_callable( $opts['should_pause'] ) ? $opts['should_pause'] : null;
+		$on_progress  = isset( $opts['on_progress'] ) && is_callable( $opts['on_progress'] ) ? $opts['on_progress'] : null;
+		$log          = isset( $opts['log'] ) && is_callable( $opts['log'] ) ? $opts['log'] : null;
+
+		$state = self::restore_state( isset( $opts['cursor'] ) && is_array( $opts['cursor'] ) ? $opts['cursor'] : array(), $mode );
 
 		$zip = new ZipArchive();
 		if ( true !== $zip->open( $zip_path ) ) {
@@ -54,59 +144,263 @@ class File_Restorer {
 		}
 
 		$dest_root = rtrim( wp_normalize_path( $dest_root ), '/' );
-		$protected = self::protected_paths();
-		$written   = 0;
-		$skipped   = 0;
+		$keep      = self::protected_paths();
 
-		for ( $i = 0; $i < $zip->numFiles; $i++ ) {
-			$name = $zip->getNameIndex( $i );
-			if ( 0 !== strpos( $name, 'files/' ) ) {
-				continue; // manifest.json + database.sql handled elsewhere.
-			}
+		try {
+			$total = $zip->numFiles;
 
-			$relative = substr( $name, strlen( 'files/' ) );
-			if ( '' === $relative || '/' === substr( $relative, -1 ) ) {
-				continue; // directory entry.
-			}
-			// Block path traversal.
-			if ( false !== strpos( $relative, '..' ) ) {
-				++$skipped;
-				continue;
-			}
-			if ( self::is_protected( $relative, $protected ) ) {
-				++$skipped;
-				continue;
-			}
+			for ( $i = $state['index']; $i < $total; $i++ ) {
+				$state['index'] = $i;
 
-			$target = $dest_root . '/' . $relative;
-			wp_mkdir_p( dirname( $target ) );
+				$name = $zip->getNameIndex( $i );
+				if ( false === $name || 0 !== strpos( $name, 'files/' ) ) {
+					continue; // manifest.json + database.sql handled elsewhere.
+				}
 
-			$stream = $zip->getStream( $name );
-			if ( ! $stream ) {
-				++$skipped;
-				continue;
-			}
-			$out = fopen( $target, 'wb' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen
-			if ( ! $out ) {
+				$raw = substr( $name, strlen( 'files/' ) );
+				if ( '' === $raw || '/' === substr( $raw, -1 ) ) {
+					continue; // directory entry.
+				}
+
+				$relative = self::safe_relative_path( $raw );
+				if ( false === $relative ) {
+					self::skip( $state, 'bad_path' );
+					continue;
+				}
+				if ( self::is_protected( $relative, $keep ) ) {
+					self::skip( $state, 'protected' );
+					continue;
+				}
+
+				$state['present'][ self::root_of( $relative ) ] = true;
+
+				$target = $dest_root . '/' . $relative;
+				$dir    = dirname( $target );
+				if ( ! is_dir( $dir ) && ! wp_mkdir_p( $dir ) ) {
+					self::skip( $state, 'unwritable' );
+					continue;
+				}
+
+				// A path component on disk may be a symlink to somewhere outside
+				// ABSPATH — often deliberately (uploads on a mounted volume).
+				// Writing through it is right; not knowing is not, so it is
+				// counted and reported.
+				$real_dir = realpath( $dir );
+				if ( false !== $real_dir && 0 !== strpos( wp_normalize_path( $real_dir ), $dest_root ) ) {
+					++$state['outside_root'];
+				}
+
+				$stream = $zip->getStream( $name );
+				if ( ! $stream ) {
+					self::skip( $state, 'unreadable' );
+					continue;
+				}
+				$out = fopen( $target, 'wb' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen
+				if ( ! $out ) {
+					fclose( $stream ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+					self::skip( $state, 'unwritable' );
+					continue;
+				}
+				stream_copy_to_stream( $stream, $out );
 				fclose( $stream ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
-				++$skipped;
-				continue;
+				fclose( $out ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+				++$state['written'];
+
+				if ( 0 === $state['written'] % self::PROGRESS_EVERY ) {
+					if ( $on_progress ) {
+						call_user_func( $on_progress, $state, self::stats( $state, $total ) );
+					}
+					if ( $should_pause && call_user_func( $should_pause ) ) {
+						++$state['index']; // this entry is done; resume at the next.
+						if ( $log ) {
+							call_user_func( $log, sprintf( 'File restore: pausing after %d files; will resume.', $state['written'] ) );
+						}
+						return self::report( $state, false );
+					}
+				}
 			}
-			stream_copy_to_stream( $stream, $out );
-			fclose( $stream ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
-			fclose( $out ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
-			++$written;
+
+			$state['index']        = $total;
+			$state['written_done'] = true;
+
+			if ( self::MODE_REPLACE === $mode ) {
+				$done = self::prune( $zip, $dest_root, $keep, $state, $should_pause, $on_progress, $log );
+				if ( ! $done ) {
+					return self::report( $state, false );
+				}
+			}
+		} finally {
+			$zip->close();
 		}
 
-		$zip->close();
-		return array(
-			'written' => $written,
-			'skipped' => $skipped,
-		);
+		if ( $log ) {
+			call_user_func(
+				$log,
+				sprintf(
+					'File restore finished (%s): %d written, %d skipped, %d deleted, %s freed.',
+					$mode,
+					$state['written'],
+					array_sum( $state['skipped_reasons'] ),
+					$state['deleted'],
+					size_format( $state['freed'] )
+				)
+			);
+		}
+
+		return self::report( $state, true );
 	}
 
 	/**
-	 * Whether a relative path is protected from being overwritten.
+	 * Delete files under the managed roots that the archive does not contain.
+	 *
+	 * Membership is tested against the archive itself (`locateName`, a hash
+	 * lookup in libzip) rather than against a set built in PHP: a site with
+	 * 100,000 files under `wp-content` would otherwise need that whole list in
+	 * memory at the exact moment the restore is already holding an archive open.
+	 *
+	 * @param ZipArchive    $zip          Open archive.
+	 * @param string        $dest_root    Normalised destination root.
+	 * @param array         $keep         Protected relative paths.
+	 * @param array         $state        State, by reference.
+	 * @param callable|null $should_pause Pause predicate.
+	 * @param callable|null $on_progress  Progress callback.
+	 * @param callable|null $log          Logger.
+	 * @return bool True when the prune finished; false when it paused.
+	 */
+	private static function prune( ZipArchive $zip, $dest_root, array $keep, array &$state, $should_pause, $on_progress, $log ) {
+		$roots = self::managed_roots();
+
+		foreach ( $roots as $root ) {
+			if ( in_array( $root, $state['pruned_roots'], true ) ) {
+				continue;
+			}
+
+			// Never prune a directory the backup has nothing for: a backup taken
+			// with this directory excluded would otherwise delete all of it.
+			if ( empty( $state['present'][ $root ] ) ) {
+				$state['pruned_roots'][] = $root;
+				if ( $log ) {
+					call_user_func( $log, sprintf( 'Not pruning %s: the backup contains no files for it.', $root ) );
+				}
+				continue;
+			}
+
+			$base = $dest_root . '/' . $root;
+			if ( ! is_dir( $base ) ) {
+				$state['pruned_roots'][] = $root;
+				continue;
+			}
+
+			$iterator = new \RecursiveIteratorIterator(
+				new \RecursiveDirectoryIterator( $base, \FilesystemIterator::SKIP_DOTS | \FilesystemIterator::UNIX_PATHS ),
+				\RecursiveIteratorIterator::CHILD_FIRST,
+				\RecursiveIteratorIterator::CATCH_GET_CHILD
+			);
+
+			foreach ( $iterator as $item ) {
+				$path     = wp_normalize_path( (string) $item->getPathname() );
+				$relative = ltrim( substr( $path, strlen( $dest_root ) ), '/' );
+
+				if ( '' === $relative || self::is_protected( $relative, $keep ) ) {
+					continue;
+				}
+
+				if ( $item->isDir() ) {
+					// CHILD_FIRST, so an emptied directory is reached after its
+					// contents. rmdir() refuses a non-empty one, which is the
+					// guard we want rather than one we have to write.
+					@rmdir( $path ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.file_system_operations_rmdir
+					continue;
+				}
+
+				if ( false !== $zip->locateName( 'files/' . $relative ) ) {
+					continue; // the backup has this file; the write pass handled it.
+				}
+
+				$size = (int) @filesize( $path ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+				if ( @unlink( $path ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.unlink_unlink
+					++$state['deleted'];
+					$state['freed'] += $size;
+				} else {
+					self::skip( $state, 'undeletable' );
+				}
+
+				if ( 0 === $state['deleted'] % self::PROGRESS_EVERY && $state['deleted'] > 0 ) {
+					if ( $on_progress ) {
+						call_user_func( $on_progress, $state, self::stats( $state, 0 ) );
+					}
+					if ( $should_pause && call_user_func( $should_pause ) ) {
+						// Resumes by re-walking this root: deletion is
+						// idempotent, so repeating the walk costs time, never
+						// correctness.
+						return false;
+					}
+				}
+			}
+
+			$state['pruned_roots'][] = $root;
+			if ( $log ) {
+				call_user_func( $log, sprintf( 'Pruned %s against the backup.', $root ) );
+			}
+		}
+
+		return true;
+	}
+
+	/**
+	 * Normalise an archive-relative path, or false if it must not be written.
+	 *
+	 * Replaces the old substring test for `..`, which rejected perfectly ordinary
+	 * filenames (`photo..2019.jpg`, `jquery..min.js`) and counted them as
+	 * silently skipped. The check that matters is structural: no absolute paths,
+	 * no `..` *segment*, nothing that escapes the root.
+	 *
+	 * @param string $raw Path as stored in the archive, relative to `files/`.
+	 * @return string|false
+	 */
+	public static function safe_relative_path( $raw ) {
+		$path = str_replace( '\\', '/', (string) $raw );
+
+		// Absolute, or Windows drive-qualified.
+		if ( '' === $path || '/' === $path[0] || preg_match( '#^[A-Za-z]:#', $path ) ) {
+			return false;
+		}
+		// Control characters have no business in a path we are about to open.
+		if ( preg_match( '/[\x00-\x1f]/', $path ) ) {
+			return false;
+		}
+
+		$out = array();
+		foreach ( explode( '/', $path ) as $segment ) {
+			if ( '' === $segment || '.' === $segment ) {
+				continue;
+			}
+			if ( '..' === $segment ) {
+				return false;
+			}
+			$out[] = $segment;
+		}
+
+		return empty( $out ) ? false : implode( '/', $out );
+	}
+
+	/**
+	 * The managed root a relative path falls under, or '' for anything else.
+	 *
+	 * @param string $relative Relative path.
+	 * @return string
+	 */
+	private static function root_of( $relative ) {
+		foreach ( self::managed_roots() as $root ) {
+			if ( 0 === strpos( $relative, $root . '/' ) ) {
+				return $root;
+			}
+		}
+		return '';
+	}
+
+	/**
+	 * Whether a relative path is protected from being written or pruned.
 	 *
 	 * @param string $relative       Relative path.
 	 * @param array  $protected_list Protected prefixes.
@@ -119,5 +413,99 @@ class File_Restorer {
 			}
 		}
 		return false;
+	}
+
+	/**
+	 * Count a skipped entry against its reason.
+	 *
+	 * "12 files skipped" is not an answer to anything; which twelve and why is.
+	 *
+	 * @param array  $state  State, by reference.
+	 * @param string $reason One of protected|bad_path|unwritable|unreadable|undeletable.
+	 */
+	private static function skip( array &$state, $reason ) {
+		if ( ! isset( $state['skipped_reasons'][ $reason ] ) ) {
+			$state['skipped_reasons'][ $reason ] = 0;
+		}
+		++$state['skipped_reasons'][ $reason ];
+	}
+
+	/**
+	 * Fresh or resumed internal state.
+	 *
+	 * @param array  $cursor Cursor from a previous return.
+	 * @param string $mode   Normalised mode.
+	 * @return array
+	 */
+	private static function restore_state( array $cursor, $mode ) {
+		$state = array(
+			'index'           => 0,
+			'written'         => 0,
+			'deleted'         => 0,
+			'freed'           => 0,
+			'outside_root'    => 0,
+			'written_done'    => false,
+			'skipped_reasons' => array(),
+			'present'         => array(),
+			'pruned_roots'    => array(),
+			'mode'            => $mode,
+		);
+
+		foreach ( array( 'index', 'written', 'deleted', 'freed', 'outside_root' ) as $key ) {
+			if ( isset( $cursor[ $key ] ) ) {
+				$state[ $key ] = (int) $cursor[ $key ];
+			}
+		}
+		foreach ( array( 'skipped_reasons', 'present', 'pruned_roots' ) as $key ) {
+			if ( isset( $cursor[ $key ] ) && is_array( $cursor[ $key ] ) ) {
+				$state[ $key ] = $cursor[ $key ];
+			}
+		}
+		if ( ! empty( $cursor['written_done'] ) ) {
+			$state['written_done'] = true;
+		}
+
+		return $state;
+	}
+
+	/**
+	 * Progress figures for the caller's log/UI.
+	 *
+	 * @param array $state State.
+	 * @param int   $total Archive entry count (0 when not meaningful).
+	 * @return array
+	 */
+	private static function stats( array $state, $total ) {
+		return array(
+			'written' => $state['written'],
+			'deleted' => $state['deleted'],
+			'index'   => $state['index'],
+			'total'   => (int) $total,
+		);
+	}
+
+	/**
+	 * The report handed back to Restore_Manager.
+	 *
+	 * `written` is the key the hub reads and the key `Restore.report` has always
+	 * documented; the old database-only branch reported `restored`, which no
+	 * template ever managed to display.
+	 *
+	 * @param array $state State.
+	 * @param bool  $done  Whether the whole pass completed.
+	 * @return array
+	 */
+	private static function report( array $state, $done ) {
+		return array(
+			'done'            => (bool) $done,
+			'cursor'          => $state,
+			'mode'            => $state['mode'],
+			'written'         => $state['written'],
+			'skipped'         => array_sum( $state['skipped_reasons'] ),
+			'skipped_reasons' => $state['skipped_reasons'],
+			'deleted'         => $state['deleted'],
+			'freed'           => $state['freed'],
+			'outside_root'    => $state['outside_root'],
+		);
 	}
 }

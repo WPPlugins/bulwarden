@@ -4,7 +4,7 @@ Tags: maintenance, security, backup, malware, monitoring
 Requires at least: 6.0
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.19.0
+Stable tag: 1.22.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -83,6 +83,12 @@ answers "is this thing all right?" without logging into it.
   provider without updating this plugin, so a new detection reaches the site in
   hours rather than waiting for a release to travel a whole fleet. A site that
   has never been paired scans with the list this plugin ships.
+* **A scan that starts itself.** When a plugin WordPress.org does not publish
+  appears in the plugins or must-use folder, the site starts a scan within
+  seconds and tells your provider what set it off, instead of waiting for the
+  next scheduled one. Fake plugins are how most WordPress break-ins arrive, and
+  a scan is a cheap thing to be wrong about: nothing is blocked, quarantined or
+  deleted — the site looks, and your provider decides.
 
 = What it does =
 
@@ -93,8 +99,14 @@ answers "is this thing all right?" without logging into it.
 * **Zero-knowledge encrypted backups.** The archive is built *and encrypted on
   this server*, under a passphrase that is never transmitted anywhere;
   only the ciphertext is uploaded. Nobody — including whoever runs the hub —
-  can read a backup without that passphrase. Restores work the same way in
-  reverse, and can put back the database alone if that is all that broke.
+  can read a backup without that passphrase.
+* **Restores that fail safely.** The same thing in reverse, and it can put back
+  the database alone if that is all that broke. Every table is rebuilt beside
+  the live one and swapped in only once it is complete, so a restore stopped by
+  a timeout or a server limit leaves the database exactly as it was rather than
+  half-replaced — and picks itself back up where it stopped. What could not be
+  done is counted and reported rather than discarded, so a restore that ran into
+  trouble says so instead of reporting success.
 * **Page tracing.** Your provider can ask this site to render one of its own
   public pages and report which file produced each line of the HTML — core, a
   plugin, the theme, a must-use plugin. It answers the question nothing in
@@ -108,6 +120,13 @@ answers "is this thing all right?" without logging into it.
   reach them, and a *Request help* button that files a ticket with them
   directly — attached to the right site, without the owner having to explain
   which one.
+* **An activity log on the site itself**, append-only, recording everything that
+  changed this site or sent part of it somewhere — and which side asked. Updates
+  installed by your provider and anything that failed with them, backups,
+  restores, scans, repairs, deleted leftovers, a file read off the server, a
+  traced page, and every change to the credentials, the passphrase or the
+  provider details. WordPress records what changed and never who asked, and the
+  answer belongs on your own server rather than only in somebody else's console.
 
 = Pairing =
 
@@ -119,8 +138,11 @@ then pushed to the site automatically by the hub and appear on the dashboard.
 = Security =
 
 Hub → client requests are authenticated with the per-site API key and an
-HMAC-SHA256 signature over the method, route, timestamp, and body. Timestamps
-outside a 5-minute window are rejected to limit replay. The secret never
+HMAC-SHA256 signature over the method, route, timestamp, a single-use nonce and
+the body. The nonce is what makes a signature good exactly once: it is recorded
+when the request arrives and refused if it comes back, so a captured request
+cannot be replayed. Timestamps outside a 5-minute window are rejected outright,
+which is also how long a nonce has to be remembered for. The secret never
 travels on the wire — it lives only in this plugin and in the hub webapp.
 
 == Privacy ==
@@ -324,19 +346,53 @@ PHP 7.4 or newer and WordPress 6.0 or newer. Backups additionally need the
 == Screenshots ==
 
 1. The Bulwarden screen at a glance: whether the site is connected, whether
-   backups are encrypted, and when the last backup and scan ran.
+   backups are encrypted, when the last backup and scan ran, and how current
+   the scanner's signature list is.
 2. Connecting the site: the connect string you paste into your hub, and the
    API credentials behind it.
-3. Backups: a run in progress showing the phase it has reached and its log,
-   above the encryption passphrase and the folders left out of the archive.
+3. Backups: a run in progress showing the phase it has reached, its log and a
+   cancel button, above the encryption passphrase and the folders left out of
+   the archive.
 4. The malware scan: what the last one found, grouped by kind, and how much of
    the site could be checked against the files WordPress.org published.
 5. The activity log: an append-only record of credential changes, backups,
    restores, scans and repairs, including the ones the hub triggered.
-6. The dashboard support card &mdash; who maintains this site and how to reach
-   them, pushed by the hub.
+6. The dashboard support card &mdash; who maintains this site, how to reach
+   them, and the *Request help* button that files a ticket with them directly.
 
 == Upgrade Notice ==
+
+= 1.22.2 =
+Nothing on your site changes. This release exists to correct what the plugin's
+own listing says about it, which had fallen behind several releases.
+
+= 1.22.1 =
+Fixes backups of sites larger than 4 GB, which failed while verifying the
+finished archive. If you have such a site, run a backup after updating.
+
+= 1.22.0 =
+A restore that cannot finish no longer leaves your site half-restored, and a
+restore that ran into trouble now says so instead of reporting success. Nothing
+you had set up changes; no action needed.
+
+= 1.21.0 =
+The activity log now records the updates your provider installs on this site,
+and three other things it was missing. Nothing else changes; no action needed.
+
+= 1.20.0 =
+A plugin that appears on your site without WordPress.org publishing it now
+starts a malware scan by itself, within seconds, instead of waiting for the next
+scheduled one. Nothing is blocked or deleted; no action needed.
+
+= 1.19.0 =
+Adds German, server-configuration checks, email delivery monitoring and a
+cancel button for a stuck scan, and stops a slow update on shared hosting being
+killed part-way. Nothing you had set up changes; no action needed.
+
+= 1.18.0 =
+The malware scan now recognises backdoors that arrive dressed as an ordinary
+plugin, not just obfuscated webshells. Nothing you had set up changes; no action
+needed.
 
 = 1.17.1 =
 Fixes false "a WordPress core file is missing" and "no longer matches the
@@ -404,6 +460,86 @@ re-pair the site with your hub after updating, and re-enter the backup
 passphrase. Existing backups still need the old passphrase to decrypt.
 
 == Changelog ==
+
+= 1.22.2 =
+* Change: **nothing on your site changes in this release.** It exists because the
+  plugin's description here had fallen behind what the plugin actually does, and
+  the directory shows that text from the released version rather than from the
+  latest one &mdash; so correcting it takes a release.
+* Change: three features that shipped in 1.20.0, 1.21.0 and 1.22.0 were described
+  only in this changelog and not in the description anybody reads first: the
+  activity log on your own site, the scan the site starts for itself when a plugin
+  nobody published appears, and what a restore now does when it cannot finish.
+* Change: the security section described how requests between this site and your
+  provider are signed, and had been describing the form used before 1.11.0. The
+  signature has covered a single-use value per request since then, which is what
+  makes a captured request useless rather than merely short-lived.
+* Change: the screenshots in the directory listing were taken nine releases ago,
+  before the support card had a *Request help* button or a telephone number. They
+  are re-taken from this version.
+
+= 1.22.1 =
+* Fix: **backups of sites larger than 4 GB could not be completed.** Past that size the
+  archive was written in a form no unpacker can read, so the check that runs on every
+  finished archive rejected it and the backup was reported as failed with "the finished zip
+  could not be re-opened (code 21)". Smaller sites were never affected. On a site whose
+  hosting is missing PHP's `zip` extension that check cannot run, so an affected backup may
+  have been stored instead of failing &mdash; those cannot be restored, and should be
+  replaced with a fresh backup after updating.
+
+= 1.22.0 =
+* Improve: **a restore that cannot finish no longer leaves your site half-restored.** Each
+  table is now rebuilt alongside the live one and swapped in only once it is complete, so a
+  restore interrupted by a timeout, a server limit or an error leaves your database exactly
+  as it was instead of partly replaced. Long restores also pick themselves back up where
+  they stopped rather than starting over, and your site is put into maintenance mode only
+  while the database is actually being written.
+* Improve: **a restore now says when something went wrong.** Failed database statements are
+  counted and reported instead of being discarded, and a restore that could not create or
+  replace your tables stops immediately and explains why rather than finishing and
+  reporting success. Your provider's dashboard shows the difference.
+* Improve: **checks before a restore starts, so it fails before it can do damage.** Free
+  disk space, the database permissions the restore needs, whether the downloaded backup
+  matches what was stored, and whether the backup's tables match this site's are all
+  verified first. An incomplete download is now reported as an incomplete download rather
+  than as a wrong passphrase.
+* Improve: **restores can optionally remove files the backup does not contain**, for
+  recovering from a hack rather than from a mistake. Off unless your provider asks for it,
+  and never applied to your uploads.
+* Improve: **after a restore, the site is put back in working order**: caches are cleared
+  (so you see the restored site and not the old one), plugins and themes the restored
+  database names but that are no longer installed are deactivated rather than breaking the
+  site, and a pending WordPress database upgrade is completed.
+* Improve: backups and restores can no longer run at the same time. A backup started while
+  a restore was in progress could previously store a copy of a half-restored site.
+* Improve: web addresses are rewritten more completely on a restore &mdash; the WordPress
+  address and the site's folder path as well as the home address &mdash; and the rewrite can
+  no longer skip rows on large tables or be stopped by unusual stored data.
+* Improve: database triggers and stored routines are now included in backups and restored
+  with them.
+* Fix: the number of files a restore wrote is shown again on your provider's dashboard.
+* Fix: files whose names contain two dots in a row (`photo..2019.jpg`) are no longer
+  skipped by a restore.
+
+= 1.21.0 =
+* Improve: **the Activity log now records the things it was missing.** Updates installed on
+  this site by your provider are written down &mdash; what was updated, and anything that
+  failed &mdash; and so are a file being read off this server, a change to the provider
+  details shown on your dashboard, and a change to the address this site reports to.
+  Between them those were the actions with the biggest effect on the site and the least
+  trace of who asked for them. Nothing about how the plugin works changes; the log simply
+  answers more of the questions people bring to it.
+
+= 1.20.0 =
+* Add: **a plugin that appears out of nowhere is now scanned immediately.** When a plugin
+  turns up on your site that WordPress.org does not publish &mdash; a premium plugin you
+  installed by hand, or something nobody installed at all &mdash; the site starts a malware
+  scan itself, within seconds, and tells your provider what set it off. Fake plugins are
+  how most WordPress break-ins arrive, and until now the first look at one waited for the
+  next scheduled scan. Nothing is blocked, quarantined or deleted: the site looks, and your
+  provider decides. Anything appearing in the *must-use plugins* folder counts too, since a
+  file put there runs on every request with nothing to activate it and no way to switch it
+  off.
 
 = 1.19.0 =
 * Add: **German**. Every screen this plugin adds &mdash; the settings page, the dashboard

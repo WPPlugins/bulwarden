@@ -64,6 +64,19 @@ class Zip_Stream_Writer {
 	 */
 	const ZIP64_SIZE_THRESHOLD = 0xFF000000;
 
+	/**
+	 * Local-header offset at or above which a central directory record has to
+	 * carry its offset as a Zip64 field — i.e. the point at which the archive
+	 * itself has passed 4 GB. Unlike the size threshold there is no margin to
+	 * leave: the offset is already known exactly when the record is built.
+	 *
+	 * Named (rather than comparing against MAX_UINT32 inline) to keep the
+	 * *decision* separate from the 0xFFFFFFFF written into the file as the mask,
+	 * and read through `static::` so a test can lower it and exercise the
+	 * past-4 GB path without building a 4 GB archive.
+	 */
+	const ZIP64_OFFSET_THRESHOLD = self::MAX_UINT32;
+
 	const SIG_LOCAL          = 0x04034b50;
 	const SIG_CENTRAL        = 0x02014b50;
 	const SIG_EOCD           = 0x06054b50;
@@ -254,7 +267,7 @@ class Zip_Stream_Writer {
 		$stat   = fstat( $in );
 		$size   = isset( $stat['size'] ) ? (int) $stat['size'] : 0;
 		$mtime  = isset( $stat['mtime'] ) ? (int) $stat['mtime'] : time();
-		$zip64  = $size >= self::ZIP64_SIZE_THRESHOLD;
+		$zip64  = $size >= static::ZIP64_SIZE_THRESHOLD;
 		$method = self::store_method_for( $name );
 
 		$header_offset = $this->offset;
@@ -543,17 +556,24 @@ class Zip_Stream_Writer {
 	 */
 	private function add_central_record( $name, $mtime, $crc, $csize, $usize, $header_offset, $local_zip64 = false, $method = self::METHOD_DEFLATE ) {
 		$need_sizes  = $local_zip64 || $usize >= self::MAX_UINT32 || $csize >= self::MAX_UINT32;
-		$need_offset = $header_offset >= self::MAX_UINT32;
+		$need_offset = $header_offset >= static::ZIP64_OFFSET_THRESHOLD;
 
-		// Zip64 extra fields are positional, not tagged: a value may only be
-		// present if every value before it in the fixed order is too. So an
-		// overflowing offset drags both sizes into the extra field with it.
-		$extra = '';
-		if ( $need_offset ) {
-			$extra = pack( 'vvPPP', self::ZIP64_EXTRA_HEADER, 24, $usize, $csize, $header_offset );
-		} elseif ( $need_sizes ) {
-			$extra = pack( 'vvPP', self::ZIP64_EXTRA_HEADER, 16, $usize, $csize );
-		}
+		// Zip64 extra fields are positional *and* conditional (APPNOTE 4.5.3):
+		// the order is fixed — uncompressed size, compressed size, local header
+		// offset, disk number — but a value may appear *only* when the base
+		// field it stands in for is masked to 0xFFFFFFFF. Readers walk the
+		// payload in that order, taking the next eight bytes for each masked
+		// field and skipping nothing for the others, so padding the record out
+		// to a fixed shape is not the safe choice it looks like: an offset
+		// written behind two sizes whose base fields still hold real values is
+		// read *as* the uncompressed size. That is the >4 GB failure — every
+		// entry past the 4 GB mark pointed at a local header that isn't there,
+		// and libzip refused the finished archive with ZIP_ER_INCONS (21),
+		// which `Archiver::verify()` reports as "the finished zip could not be
+		// re-opened (code 21)". Emit exactly the masked fields, nothing more.
+		$values  = $need_sizes ? pack( 'PP', $usize, $csize ) : '';
+		$values .= $need_offset ? pack( 'P', $header_offset ) : '';
+		$extra   = '' === $values ? '' : pack( 'vv', self::ZIP64_EXTRA_HEADER, strlen( $values ) ) . $values;
 
 		$this->central[] = pack(
 			'VvvvvvvVVVvvvvvVV',

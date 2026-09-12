@@ -214,7 +214,12 @@ class Archiver {
 		$zip    = new ZipArchive();
 		$opened = $zip->open( $zip_path );
 		if ( true !== $opened ) {
-			throw new \RuntimeException( sprintf( 'Archive verification failed: the finished zip could not be re-opened (code %s).', is_int( $opened ) ? $opened : '?' ) ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- a libzip error code; escaped at render time by the status/audit surfaces.
+			// Size and entry count go in the message because the archive is
+			// deleted with the work dir moments later: whatever this line says
+			// is the entire evidence a failure leaves behind, and the shape of
+			// the archive (past 4 GB? past 65,535 entries?) is what separates a
+			// writer bug from a damaged disk.
+			throw new \RuntimeException( sprintf( 'Archive verification failed: the finished zip could not be re-opened (code %s; %d entries, %s).', is_int( $opened ) ? $opened : '?', $expected_entries, size_format( $expected_bytes ) ) ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- a libzip error code and integer counts; escaped at render time by the status/audit surfaces.
 		}
 		$found = (int) $zip->numFiles;
 		$zip->close();

@@ -357,27 +357,27 @@ class RestController {
 				'callback'            => array( $this, 'restore' ),
 				'permission_callback' => $guard,
 				'args'                => array(
-					'download_url'   => array(
+					'download_url'      => array(
 						'required'          => true,
 						'type'              => 'string',
 						'sanitize_callback' => 'esc_url_raw',
 					),
-					'download_token' => array(
+					'download_token'    => array(
 						'required'          => true,
 						'type'              => 'string',
 						'sanitize_callback' => 'sanitize_text_field',
 					),
-					'result_url'     => array(
+					'result_url'        => array(
 						'required'          => true,
 						'type'              => 'string',
 						'sanitize_callback' => 'esc_url_raw',
 					),
-					'restore_id'     => array(
+					'restore_id'        => array(
 						'required'          => false,
 						'type'              => 'integer',
 						'sanitize_callback' => 'absint',
 					),
-					'rewrite_urls'   => array(
+					'rewrite_urls'      => array(
 						'required'          => false,
 						'type'              => 'boolean',
 						'default'           => true,
@@ -385,12 +385,41 @@ class RestController {
 					),
 					// Absent means 'full', which is what every build before
 					// 1.13.0 did unconditionally.
-					'scope'          => array(
+					'scope'             => array(
 						'required'          => false,
 						'type'              => 'string',
 						'enum'              => array( 'full', 'database' ),
 						'default'           => 'full',
 						'sanitize_callback' => 'sanitize_key',
+					),
+					// Absent means 'merge', which is what every build before
+					// 1.22.0 did unconditionally — and unlike `scope`, the
+					// unrecognised value here has to be the one that does *less*:
+					// `replace` deletes files the backup does not contain, and
+					// deleting a client's uploads on the strength of a parameter
+					// we failed to parse is the one outcome this must never have.
+					'files_mode'        => array(
+						'required'          => false,
+						'type'              => 'string',
+						'enum'              => array( 'merge', 'replace' ),
+						'default'           => 'merge',
+						'sanitize_callback' => 'sanitize_key',
+					),
+					// What the hub recorded for the stored blob. Both optional:
+					// an older hub sends neither, which means "no opinion" and
+					// not "failed" — the plugin reports that it could not check
+					// rather than pretending it did.
+					'ciphertext_sha256' => array(
+						'required'          => false,
+						'type'              => 'string',
+						'default'           => '',
+						'sanitize_callback' => 'sanitize_text_field',
+					),
+					'size_bytes'        => array(
+						'required'          => false,
+						'type'              => 'integer',
+						'default'           => 0,
+						'sanitize_callback' => 'absint',
 					),
 				),
 			)
@@ -439,10 +468,33 @@ class RestController {
 	 * @return WP_REST_Response
 	 */
 	public function update( WP_REST_Request $request ) {
+		$type   = (string) $request->get_param( 'type' );
 		$result = ( new Update_Manager() )->run(
-			$request->get_param( 'type' ),
+			$type,
 			(array) $request->get_param( 'items' )
 		);
+
+		// The most consequential thing the hub asks this site to do short of a
+		// restore, and until now the only local trace of it was WordPress' own
+		// update history — which records what changed and never who asked for
+		// it. A partial failure gets its own action rather than a flag, because
+		// "which of these six plugins did not update, and why" is the question
+		// somebody comes to this log with.
+		$errors = isset( $result['errors'] ) ? (array) $result['errors'] : array();
+		\JGMaintenance\Support\Audit_Log::record(
+			empty( $errors ) ? \JGMaintenance\Support\Audit_Log::UPDATE_APPLIED : \JGMaintenance\Support\Audit_Log::UPDATE_FAILED,
+			array(
+				'source'  => 'hub',
+				'type'    => $type,
+				// The outcome map rather than a list of names: core answers
+				// `up_to_date` when there was nothing to do, and "the hub asked
+				// and there was nothing to install" is a different fact from
+				// "the hub asked and core moved a version".
+				'results' => isset( $result['results'] ) ? (array) $result['results'] : array(),
+				'errors'  => $errors,
+			)
+		);
+
 		return new WP_REST_Response( $result );
 	}
 
@@ -466,11 +518,42 @@ class RestController {
 		// can start its own backups later. Persist it (not part of branding).
 		if ( ! empty( $params['hub_url'] ) ) {
 			$hub_url = esc_url_raw( $params['hub_url'] );
-			if ( '' !== $hub_url && Settings_Store::get( 'client.hub_url' ) !== $hub_url ) {
+			$was     = (string) Settings_Store::get( 'client.hub_url' );
+			if ( '' !== $hub_url && $was !== $hub_url ) {
 				Settings_Store::save( array( 'client' => array( 'hub_url' => $hub_url ) ) );
+				// The one field on this route that is not cosmetic: it decides
+				// where this site sends its own backups, scan results and help
+				// requests. A change here is worth a line in the site's own log
+				// whatever it turns out to have been.
+				\JGMaintenance\Support\Audit_Log::record(
+					\JGMaintenance\Support\Audit_Log::HUB_URL_CHANGED,
+					array(
+						'source' => 'hub',
+						'from'   => $was,
+						'to'     => $hub_url,
+					)
+				);
 			}
 		}
+		$before = Hub_Branding::get();
 		$stored = Hub_Branding::store( $params );
+
+		// Recorded on change only. The hub re-pushes the same branding on every
+		// connect and every agency edit, and a row per push would bury the one
+		// that matters — somebody's support card, the site owner's only route to
+		// whoever maintains their site, being switched off.
+		$changed = Hub_Branding::changed_keys( $before, $stored );
+		if ( $changed ) {
+			\JGMaintenance\Support\Audit_Log::record(
+				\JGMaintenance\Support\Audit_Log::BRANDING_CHANGED,
+				array(
+					'source'  => 'hub',
+					'changed' => $changed,
+					'agency'  => isset( $stored['agency_name'] ) ? $stored['agency_name'] : '',
+				)
+			);
+		}
+
 		return new WP_REST_Response(
 			array(
 				'stored'   => true,
@@ -586,6 +669,20 @@ class RestController {
 		if ( is_wp_error( $result ) ) {
 			return $result;
 		}
+
+		// The contents of a file on this server left it. The hub audits the
+		// operator who asked (`audit.SCAN_FILE_VIEW`), but that row lives on the
+		// hub — and the site owner reading their own log is the person entitled
+		// to know a file was read off their server, whoever pressed the button.
+		\JGMaintenance\Support\Audit_Log::record(
+			\JGMaintenance\Support\Audit_Log::SCAN_FILE_SENT,
+			array(
+				'source' => 'hub',
+				'path'   => isset( $result['path'] ) ? $result['path'] : '',
+				'size'   => isset( $result['size'] ) ? (int) $result['size'] : 0,
+			)
+		);
+
 		return new WP_REST_Response( $result );
 	}
 
@@ -749,19 +846,38 @@ class RestController {
 	 * @return WP_REST_Response
 	 */
 	public function restore( WP_REST_Request $request ) {
+		// Refused synchronously, so the hub can mark its row failed with a real
+		// reason instead of waiting out a restore that was never going to start.
+		// Two hub containers polling the same site independently is the normal
+		// case, not the exotic one — it is what made X-JGM-Nonce necessary.
+		if ( Restore_Manager::is_running() || \JGMaintenance\Backup\Backup_Status::is_running() ) {
+			return new WP_Error(
+				'bulw_busy',
+				__( 'This site is already busy with a backup or restore; nothing was changed.', 'bulwarden' ),
+				array( 'status' => 409 )
+			);
+		}
+
 		Restore_Manager::schedule(
 			$request->get_param( 'download_url' ),
 			$request->get_param( 'download_token' ),
 			$request->get_param( 'result_url' ),
 			(int) $request->get_param( 'restore_id' ),
 			(bool) $request->get_param( 'rewrite_urls' ),
-			(string) $request->get_param( 'scope' )
+			(string) $request->get_param( 'scope' ),
+			(string) $request->get_param( 'files_mode' ),
+			(string) $request->get_param( 'ciphertext_sha256' ),
+			(int) $request->get_param( 'size_bytes' )
 		);
 		\JGMaintenance\Support\Audit_Log::record(
 			\JGMaintenance\Support\Audit_Log::RESTORE_TRIGGERED,
 			array(
-				'source' => 'hub',
-				'scope'  => Restore_Manager::normalize_scope( $request->get_param( 'scope' ) ),
+				'source'     => 'hub',
+				'scope'      => Restore_Manager::normalize_scope( $request->get_param( 'scope' ) ),
+				'files_mode' => Restore_Manager::normalize_files_mode( $request->get_param( 'files_mode' ) ),
+				// The hub's own row id, so the two halves of one restore can be
+				// put side by side without matching on a timestamp.
+				'restore_id' => (int) $request->get_param( 'restore_id' ),
 			)
 		);
 		return new WP_REST_Response( array( 'accepted' => true ), 202 );

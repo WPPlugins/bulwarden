@@ -206,7 +206,7 @@ class Health_Collector {
 		// inventory reporting; this plugin never writes to it or otherwise alters
 		// core's update routines.
 		$auto_plugins  = (array) get_option( 'auto_update_plugins', array() );
-		$wporg_plugins = $this->wporg_known( 'update_plugins' );
+		$wporg_plugins = self::wporg_known( 'update_plugins' );
 
 		$plugins = array();
 		foreach ( get_plugins() as $file => $data ) {
@@ -234,7 +234,7 @@ class Health_Collector {
 		$theme_updates = get_theme_updates();
 		$active_theme  = get_stylesheet();
 		$auto_themes   = (array) get_option( 'auto_update_themes', array() );
-		$wporg_themes  = $this->wporg_known( 'update_themes' );
+		$wporg_themes  = self::wporg_known( 'update_themes' );
 
 		$themes = array();
 		foreach ( wp_get_themes() as $stylesheet => $theme ) {
@@ -268,10 +268,16 @@ class Health_Collector {
 	 * through the marketplace. `wp_update_plugins()`/`wp_update_themes()` are
 	 * called just above, so the transient is fresh.
 	 *
+	 * Public because `Scan\Install_Watch` asks the same question of a plugin
+	 * that has just appeared, and the two answers have to be the same one: the
+	 * hub alerts on `from_wporg === false` from the inventory this builds, and
+	 * a watcher that decided "unrecognised" by a different rule would start
+	 * scans for plugins the hub goes on calling fine.
+	 *
 	 * @param string $transient Either `update_plugins` or `update_themes`.
 	 * @return array List of plugin files / theme stylesheets known to wordpress.org.
 	 */
-	private function wporg_known( $transient ) {
+	public static function wporg_known( $transient ) {
 		$data = get_site_transient( $transient );
 		if ( ! is_object( $data ) ) {
 			return array();

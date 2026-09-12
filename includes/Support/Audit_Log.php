@@ -37,7 +37,12 @@ class Audit_Log {
 	const SCAN_COMPLETED          = 'scan.completed';
 	const SCAN_FAILED             = 'scan.failed';
 	const SCAN_CANCELLED          = 'scan.cancelled';
+	const SCAN_FILE_SENT          = 'scan.file_sent';
 	const CRON_RAN                = 'cron.ran';
+	const UPDATE_APPLIED          = 'update.applied';
+	const UPDATE_FAILED           = 'update.failed';
+	const BRANDING_CHANGED        = 'branding.changed';
+	const HUB_URL_CHANGED         = 'client.hub_url_changed';
 	const REPAIR_SUCCEEDED        = 'repair.succeeded';
 	const REPAIR_FAILED           = 'repair.failed';
 	const RESIDUE_CLEANED         = 'residue.cleaned';
@@ -61,7 +66,12 @@ class Audit_Log {
 		self::SCAN_COMPLETED          => 'Malware scan completed',
 		self::SCAN_FAILED             => 'Malware scan failed',
 		self::SCAN_CANCELLED          => 'Malware scan cancelled',
+		self::SCAN_FILE_SENT          => 'Sent a flagged file to the maintenance provider',
 		self::CRON_RAN                => 'Ran scheduled tasks (cron)',
+		self::UPDATE_APPLIED          => 'Installed updates',
+		self::UPDATE_FAILED           => 'Some updates could not be installed',
+		self::BRANDING_CHANGED        => 'Maintenance provider details changed',
+		self::HUB_URL_CHANGED         => 'Changed the address this site reports to',
 		self::REPAIR_SUCCEEDED        => 'Finished an interrupted update',
 		self::REPAIR_FAILED           => 'Could not finish an interrupted update',
 		self::RESIDUE_CLEANED         => 'Deleted leftover backup/restore files',

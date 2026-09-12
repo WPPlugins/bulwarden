@@ -9,6 +9,8 @@
 namespace JGMaintenance;
 
 use JGMaintenance\Client\Hub_Branding;
+use JGMaintenance\Scan\Install_Watch;
+use JGMaintenance\Restore\Restore_Manager;
 use JGMaintenance\Scan\Rule_Sync;
 
 defined( 'ABSPATH' ) || exit;
@@ -30,6 +32,21 @@ class Deactivator {
 		// the credentials: reactivating should not mean scanning with an empty
 		// hand until the next fetch.
 		wp_clear_scheduled_hook( Rule_Sync::CRON_HOOK );
+
+		// The install sweep is the other one, for the same reason. Its stored
+		// baseline is kept, like the signature table: a plugin reactivated ten
+		// minutes later should carry on from what it last saw, not treat every
+		// plugin on the site as having just arrived.
+		wp_clear_scheduled_hook( Install_Watch::CRON_HOOK );
+		wp_clear_scheduled_hook( Install_Watch::NOW_HOOK );
+
+		// A restore's watchdog is tied to a job in flight, so ordinarily there is
+		// none. But it is the one event whose whole purpose is to fire after the
+		// process that scheduled it has stopped existing, so a site deactivated
+		// mid-restore would leave it queued against a plugin that is no longer
+		// there. The run state is kept, so the hub can still be told what
+		// happened; only the timer goes.
+		wp_clear_scheduled_hook( Restore_Manager::CRON_HOOK_RESUME );
 
 		flush_rewrite_rules();
 	}

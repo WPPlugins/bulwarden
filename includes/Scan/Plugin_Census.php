@@ -499,10 +499,15 @@ class Plugin_Census {
 	 * here either: loading it is the job of a depth-one loader, which is a normal
 	 * and common way to organise must-use code.
 	 *
+	 * Public because `Scan\Install_Watch` watches the same directory for
+	 * arrivals: what counts as a must-use plugin is "what core `include_once`s",
+	 * and two answers to that would eventually disagree — one about a file
+	 * appearing, the other about the same file being hidden.
+	 *
 	 * @param string $root Normalized mu-plugins directory.
 	 * @return array Filenames.
 	 */
-	private static function mu_loaded( $root ) {
+	public static function mu_loaded( $root ) {
 		$files = array();
 
 		$handle = @opendir( $root ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.directory_opendir

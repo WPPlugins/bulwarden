@@ -181,6 +181,7 @@ class Cipher {
 			}
 
 			try {
+				$saw_final = false;
 				while ( ! feof( $in ) ) {
 					$len_bytes = fread( $in, 4 );
 					if ( '' === $len_bytes || false === $len_bytes ) {
@@ -193,6 +194,19 @@ class Cipher {
 						throw new \RuntimeException( 'Wrong passphrase or corrupt backup.' );
 					}
 					fwrite( $out, $result[0] );
+					$saw_final = SODIUM_CRYPTO_SECRETSTREAM_XCHACHA20POLY1305_TAG_FINAL === (int) $result[1];
+				}
+
+				// encrypt_file() tags the last chunk FINAL. Every chunk
+				// authenticates individually, so a blob truncated on a chunk
+				// boundary decrypts without complaint — and then produces a zip
+				// with no central directory, which surfaces as "not a valid
+				// backup archive (wrong passphrase?)": the one diagnosis
+				// guaranteed to send whoever reads it after the wrong problem.
+				// The tag is the only thing that can tell a short download from
+				// a bad passphrase, so it is checked.
+				if ( ! $saw_final ) {
+					throw new \RuntimeException( 'The backup is incomplete — the download ended early. Nothing was restored; try again.' );
 				}
 			} finally {
 				fclose( $out );

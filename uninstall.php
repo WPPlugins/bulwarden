@@ -19,10 +19,19 @@ delete_option( 'bulw_scan_result' );
 delete_option( 'bulw_scan_state' );
 delete_option( 'bulw_scan_verified_paths' );
 
+// The install watcher's baseline (mirrors Scan\Install_Watch::OPTION). Written
+// as a network option on a multisite, since the plugins folder it describes is
+// shared by every site on the network, so both names are swept.
+delete_option( 'bulw_install_watch' );
+delete_site_option( 'bulw_install_watch' );
+
 // Backup artifacts (mirrors Backup\Backup_Status's option name, and the
 // one-time exclusion-defaults migration marker from Plugin::maybe_seed_backup_excludes()).
 delete_option( 'bulw_backup_status' );
 delete_option( 'bulw_backup_excludes_seeded' );
+
+// Restore run state (mirrors Restore\Restore_Status's option name).
+delete_option( 'bulw_restore_status' );
 
 // Cached plugin-release manifest, left by the self-update feature that older
 // releases shipped. Nothing writes this any more; delete it so it doesn't

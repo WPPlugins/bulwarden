@@ -13,6 +13,7 @@ use JGMaintenance\Backup\Backup_Manager;
 use JGMaintenance\Client\Mail_Monitor;
 use JGMaintenance\Client\RestController;
 use JGMaintenance\Restore\Restore_Manager;
+use JGMaintenance\Scan\Install_Watch;
 use JGMaintenance\Scan\Rule_Sync;
 use JGMaintenance\Scan\Scan_Manager;
 use JGMaintenance\Support\Audit_Log;
@@ -85,7 +86,11 @@ final class Plugin {
 		add_action( Backup_Manager::CRON_HOOK, array( Backup_Manager::class, 'run' ), 10, 3 );
 
 		// Background restore runner (scheduled from the /restore REST trigger).
-		add_action( Restore_Manager::CRON_HOOK, array( Restore_Manager::class, 'run' ), 10, 6 );
+		// Like the scanner below, a restore works to a per-tick budget and picks
+		// itself back up on CRON_HOOK_RESUME — which is also the watchdog that
+		// recovers a tick the host killed outright.
+		add_action( Restore_Manager::CRON_HOOK, array( Restore_Manager::class, 'run' ), 10, 9 );
+		add_action( Restore_Manager::CRON_HOOK_RESUME, array( Restore_Manager::class, 'resume' ) );
 
 		// Background malware scanner. Unlike backup/restore this hook can fire
 		// many times per scan — each tick works to a time budget, then
@@ -99,6 +104,15 @@ final class Plugin {
 		// the network on the front end of somebody's customer's site.
 		Rule_Sync::init();
 		$this->schedule_rule_sync();
+
+		// Watching for a plugin arriving that wordpress.org does not publish,
+		// and starting a scan when one does (1.20.0). Registered here rather
+		// than through `safe_init` because it is static and hook-only; the work
+		// itself is wrapped in its own catch for the same reason `safe_init`
+		// exists — this runs on `admin_init`, and nothing it does may cost a
+		// site its dashboard.
+		Install_Watch::init();
+		$this->schedule_install_watch();
 	}
 
 	/**
@@ -127,6 +141,26 @@ final class Plugin {
 		try {
 			if ( ! wp_next_scheduled( Rule_Sync::CRON_HOOK ) ) {
 				wp_schedule_event( time() + MINUTE_IN_SECONDS, 'twicedaily', Rule_Sync::CRON_HOOK );
+			}
+		} catch ( \Throwable $e ) {
+			return;
+		}
+	}
+
+	/**
+	 * Make sure the install sweep is on the schedule.
+	 *
+	 * Re-checked on every boot for `schedule_rule_sync()`'s reason: cron rows
+	 * are lost by database restores and migration plugins, and this one is the
+	 * backstop for a site nobody is logged in to — exactly the site an arrival
+	 * is most likely to go unnoticed on.
+	 *
+	 * @return void
+	 */
+	private function schedule_install_watch() {
+		try {
+			if ( ! wp_next_scheduled( Install_Watch::CRON_HOOK ) ) {
+				wp_schedule_event( time() + MINUTE_IN_SECONDS, Install_Watch::SCHEDULE, Install_Watch::CRON_HOOK );
 			}
 		} catch ( \Throwable $e ) {
 			return;

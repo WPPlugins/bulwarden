@@ -64,6 +64,16 @@ class Backup_Status {
 	 * @return bool True if the lock was acquired.
 	 */
 	public static function try_start( $backup_id, $upload_url = '', $token = '' ) {
+		// A restore holds the same conceptual lock: "this site is busy with its
+		// own data". A backup taken while one is in flight dumps a half-restored
+		// database, encrypts it, uploads it, and the hub stores it as a good
+		// backup — indistinguishable from a healthy one until somebody restores
+		// it. Checked here because this is the one place every backup entry point
+		// must pass through.
+		if ( \JGMaintenance\Restore\Restore_Status::is_running() ) {
+			return false;
+		}
+
 		$status = array(
 			'backup_id'        => (int) $backup_id,
 			'step'             => self::STEP_STARTING,

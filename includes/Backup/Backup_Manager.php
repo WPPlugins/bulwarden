@@ -46,7 +46,7 @@ class Backup_Manager {
 	 * @return bool True if scheduled; false if a backup is already running.
 	 */
 	public static function schedule( $upload_url, $token, $backup_id ) {
-		if ( Backup_Status::is_running() ) {
+		if ( Backup_Status::is_running() || \JGMaintenance\Restore\Restore_Status::is_running() ) {
 			return false;
 		}
 		wp_schedule_single_event( time(), self::CRON_HOOK, array( $upload_url, $token, (int) $backup_id ) );
@@ -66,8 +66,8 @@ class Backup_Manager {
 	 * @return true|WP_Error
 	 */
 	public static function start_via_hub() {
-		if ( Backup_Status::is_running() ) {
-			return new WP_Error( 'bulw_backup_running', __( 'A backup is already running on this site.', 'bulwarden' ) );
+		if ( Backup_Status::is_running() || \JGMaintenance\Restore\Restore_Status::is_running() ) {
+			return new WP_Error( 'bulw_backup_running', __( 'This site is already busy with a backup or restore.', 'bulwarden' ) );
 		}
 
 		$hub_url = rtrim( (string) Settings_Store::get( 'client.hub_url' ), '/' );
@@ -138,7 +138,7 @@ class Backup_Manager {
 		// begins. Losing this attempt is reported like any other failure so its
 		// hub-side row doesn't sit in "running" forever.
 		if ( ! Backup_Status::try_start( $backup_id, $upload_url, $token ) ) {
-			Uploader::report_failure( $upload_url, $token, 'Another backup is already running on this site.' );
+			Uploader::report_failure( $upload_url, $token, 'This site is already busy with another backup or with a restore, so this backup was not started.' );
 			return;
 		}
 

@@ -68,6 +68,50 @@ class Downloader {
 	}
 
 	/**
+	 * Check a downloaded blob against the digest the hub recorded for it.
+	 *
+	 * The hub hashes every backup's ciphertext as it receives it and stores the
+	 * digest (`Backup.ciphertext_sha256`), so it can hand it back when it asks
+	 * for a restore. Checking it here catches a truncated or mangled transfer
+	 * *before* the passphrase, the archive and the database are blamed for it.
+	 *
+	 * **An absent digest is not a failed check.** A hub older than this feature
+	 * sends nothing, which means "this hub has no opinion" — the same asymmetry as
+	 * the branding switches — so the restore proceeds and reports
+	 * `blob_verified: false`. What must never happen is a restore that could not
+	 * verify its blob rendering identically to one that did.
+	 *
+	 * @param string      $path     Path to the downloaded blob.
+	 * @param string      $expected Expected lowercase hex SHA-256, or '' if unknown.
+	 * @param string|null $error    Out param: set to a human-readable reason on mismatch.
+	 * @return bool|null True when verified, null when there was nothing to verify
+	 *                   against, false on mismatch.
+	 */
+	public static function verify( $path, $expected, &$error = null ) {
+		$expected = strtolower( trim( (string) $expected ) );
+		if ( ! preg_match( '/^[0-9a-f]{64}$/', $expected ) ) {
+			return null;
+		}
+
+		$actual = hash_file( 'sha256', $path );
+		if ( ! is_string( $actual ) ) {
+			$error = 'Could not read the downloaded backup back to check it.';
+			return false;
+		}
+
+		if ( ! hash_equals( $expected, $actual ) ) {
+			$error = sprintf(
+				'The downloaded backup does not match what the hub stored (expected %s…, got %s…), so it was not used.',
+				substr( $expected, 0, 12 ),
+				substr( $actual, 0, 12 )
+			);
+			return false;
+		}
+
+		return true;
+	}
+
+	/**
 	 * Tell the hub how the restore turned out.
 	 *
 	 * @param string $result_url Absolute hub result URL.

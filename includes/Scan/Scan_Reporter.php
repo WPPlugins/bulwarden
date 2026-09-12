@@ -80,12 +80,28 @@ class Scan_Reporter {
 	}
 
 	/**
-	 * Ask the hub for a scan slot (the admin "Scan now" button), then schedule
-	 * the background run against the result URL it returns.
+	 * Ask the hub for a scan slot, then schedule the background run against the
+	 * result URL it returns.
 	 *
+	 * Two callers: the admin "Scan now" button, which asks for nothing in
+	 * particular, and `Install_Watch`, which asks because something arrived on
+	 * the site. The second passes a reason and the arrivals that produced it, so
+	 * the hub's scan row can say why it exists rather than presenting a scan
+	 * nobody pressed anything for.
+	 *
+	 * **The empty case sends no body at all**, byte-for-byte the request this
+	 * has always made. The signature has always covered the body, so a request
+	 * carrying one verifies against an older hub too — that hub simply never
+	 * reads it, and the scan runs exactly as it did before. And a hub that
+	 * *does* read it has to be able to tell "no reason given" from "a reason I
+	 * don't recognise", which is why the empty case sends nothing rather than
+	 * an empty reason.
+	 *
+	 * @param string $reason Why the scan is being asked for, or '' for no reason.
+	 * @param array  $items  What produced it: { kind, file, name, version }.
 	 * @return true|WP_Error
 	 */
-	public static function start_via_hub() {
+	public static function start_via_hub( $reason = '', array $items = array() ) {
 		$hub_url = rtrim( (string) Settings_Store::get( 'client.hub_url' ), '/' );
 		$api_key = (string) Settings_Store::get( 'client.api_key' );
 		$secret  = (string) Settings_Store::get( 'client.secret' );
@@ -97,22 +113,35 @@ class Scan_Reporter {
 			return new WP_Error( 'bulw_not_provisioned', __( 'Client credentials are missing.', 'bulwarden' ) );
 		}
 
+		$body = '';
+		if ( '' !== (string) $reason ) {
+			$body = (string) wp_json_encode(
+				array(
+					'reason' => (string) $reason,
+					'items'  => array_values( $items ),
+				)
+			);
+		}
+
 		$timestamp = time();
 		$nonce     = Auth::new_nonce();
-		$signature = Auth::sign( $secret, 'POST', self::REQUEST_ROUTE, $timestamp, $nonce, '' );
+		$signature = Auth::sign( $secret, 'POST', self::REQUEST_ROUTE, $timestamp, $nonce, $body );
 
-		$response = wp_remote_post(
-			$hub_url . self::REQUEST_ROUTE,
-			array(
-				'timeout' => 20,
-				'headers' => array(
-					'X-JGM-Key'       => $api_key,
-					'X-JGM-Timestamp' => (string) $timestamp,
-					'X-JGM-Nonce'     => $nonce,
-					'X-JGM-Signature' => $signature,
-				),
-			)
+		$args = array(
+			'timeout' => 20,
+			'headers' => array(
+				'X-JGM-Key'       => $api_key,
+				'X-JGM-Timestamp' => (string) $timestamp,
+				'X-JGM-Nonce'     => $nonce,
+				'X-JGM-Signature' => $signature,
+			),
 		);
+		if ( '' !== $body ) {
+			$args['headers']['Content-Type'] = 'application/json';
+			$args['body']                    = $body;
+		}
+
+		$response = wp_remote_post( $hub_url . self::REQUEST_ROUTE, $args );
 
 		if ( is_wp_error( $response ) ) {
 			return $response;

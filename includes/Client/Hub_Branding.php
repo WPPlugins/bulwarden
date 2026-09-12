@@ -109,6 +109,43 @@ class Hub_Branding {
 	}
 
 	/**
+	 * Which branding keys differ between two stored payloads.
+	 *
+	 * Lives here rather than at the call site because it is a fact about
+	 * branding, and because the route that uses it cannot be tested without a
+	 * WordPress REST stack. Compared as strings: a switch is a bool and a colour
+	 * is a string, and `false` and `''` are the same *absence* to a reader of
+	 * the log — what matters is which line of the support card moved.
+	 *
+	 * @param array $before Branding as it was.
+	 * @param array $after  Branding as it now is.
+	 * @return array<int,string> Changed keys, in the order `store()` writes them.
+	 */
+	public static function changed_keys( $before, $after ) {
+		$before = is_array( $before ) ? $before : array();
+		$after  = is_array( $after ) ? $after : array();
+
+		$changed = array();
+		foreach ( $after as $key => $value ) {
+			$was = array_key_exists( $key, $before ) ? $before[ $key ] : null;
+			// A key the old payload never had counts as changed only if the new
+			// one actually says something — otherwise a defaults array grown by
+			// a plugin update would report every site's branding as edited.
+			if ( null === $was ) {
+				if ( '' !== (string) $value ) {
+					$changed[] = $key;
+				}
+				continue;
+			}
+			if ( (string) $was !== (string) $value ) {
+				$changed[] = $key;
+			}
+		}
+
+		return $changed;
+	}
+
+	/**
 	 * One of the support-card switches, defaulting to on when the key is absent.
 	 *
 	 * A key the hub did not send is *not* the same as one it sent as false: the
