@@ -4,7 +4,7 @@ Tags: maintenance, security, backup, malware, monitoring
 Requires at least: 6.0
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.22.2
+Stable tag: 1.23.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -362,6 +362,11 @@ PHP 7.4 or newer and WordPress 6.0 or newer. Backups additionally need the
 
 == Upgrade Notice ==
 
+= 1.23.0 =
+The malware scan gains eighteen checks written against real backdoors, and eight
+existing checks stop reporting honest code. If your provider's hub had refused an
+update as infected, it will go through after this.
+
 = 1.22.2 =
 Nothing on your site changes. This release exists to correct what the plugin's
 own listing says about it, which had fallen behind several releases.
@@ -460,6 +465,22 @@ re-pair the site with your hub after updating, and re-enter the backup
 passphrase. Existing backups still need the old passphrase to decrypt.
 
 == Changelog ==
+
+= 1.23.0 =
+* New: **the malware scan knows eighteen more kinds of backdoor.** They were
+  written against real ones: the plugins compromised on wordpress.org in June
+  2024 and April 2026, the two backdoored plugins found there in 2026, and the
+  fake plugins that plant a hidden administrator, rewrite `wp-cron.php`, take a
+  role from the request, or unpack code fetched from a server nobody published.
+  Each check pairs the dangerous action with the thing that makes it
+  illegitimate, so an honest plugin doing the same work is not reported.
+* Fix: **eight existing checks reported honest code as malware.** A code comment
+  mentioning a shell command, a full-width video frame, a compressed setting, an
+  embedded font, a temporary-login plugin creating its account from variables,
+  and a plugin's own test files were each being flagged. Measured against the
+  250 most popular plugins and WordPress core, those checks now report nothing
+  there. Your provider's hub refuses to install an update it considers infected,
+  so this also unblocks updates it was wrongly refusing.
 
 = 1.22.2 =
 * Change: **nothing on your site changes in this release.** It exists because the

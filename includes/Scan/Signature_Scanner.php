@@ -112,10 +112,24 @@ class Signature_Scanner {
 				'label'    => 'Executes ROT13-obfuscated code',
 			),
 			array(
+				// The layered decode on its own is **not** a signature, and the
+				// corpus is unanimous about why: page-optimize and jetpack-boost
+				// both read their asset list out of `-<gzuncompress(base64)>` in
+				// a URL, admin-menu-editor stores its options compressed, and
+				// UpdraftPlus Premium's addon installer decompresses each addon
+				// and writes it to disk. That last one is byte-for-byte a
+				// dropper — decode, sanity-check, `file_put_contents` — so
+				// "writes the decoded bytes out" cannot be the discriminator
+				// without calling UpdraftPlus malware on every site that runs
+				// it, and UpdraftPlus Premium is not on wordpress.org, so Layer
+				// A can never suppress that finding. What separates the two is
+				// the **execution sink**: the decode is wrapped in one, or
+				// reaches one within a couple of lines. `eval(gz…(` is already
+				// `eval_gzinflate`'s job; this rule is the rest of the sinks.
 				'id'       => 'gzinflate_base64',
 				'severity' => 'critical',
-				'pattern'  => '/gz(inflate|uncompress)\s*\(\s*base64_decode\s*\(/i',
-				'label'    => 'Layered obfuscation (gzinflate(base64_decode(...)))',
+				'pattern'  => '/(?:(?:\b(?:eval|assert|create_function|call_user_func(?:_array)?|include(?:_once)?|require(?:_once)?)|\$\w{1,32})\s*\(\s*@?\s*gz(?:inflate|uncompress)\s*\(\s*base64_decode\s*\(|gz(?:inflate|uncompress)\s*\(\s*base64_decode\s*\([\s\S]{0,200}?(?:\b(?:eval|assert|create_function|include(?:_once)?|require(?:_once)?)\b|\bcall_user_func|\$\w{1,32}\s*\())/i',
+				'label'    => 'Layered obfuscation (gzinflate(base64_decode(...))) feeding code execution',
 			),
 			array(
 				// Only reversed names long and odd enough to be unambiguous. NOT
@@ -150,9 +164,23 @@ class Signature_Scanner {
 				'label'    => 'Runs request data as code or a shell command',
 			),
 			array(
+				// PHP's backtick operator is `shell_exec()` with no name on it,
+				// so a superglobal directly inside one is a command shell. The
+				// **shape is right and the context was not**: a docblock writes
+				// the same four tokens to *quote* a superglobal in prose —
+				// "`$_POST['field']` is unslashed here" — which is how this
+				// fired on WooCommerce, WPForms, Jetpack, ACF and nine files of
+				// core itself, every one of them a comment. Since a package
+				// carrying one critical finding is refused by the hub's
+				// pre-scan, that made this rule a block on updating WooCommerce.
+				// So the match is anchored per line (`/m`) and lines opening a
+				// comment are refused. What may sit between the backtick and
+				// the superglobal is deliberately *not* widened: `"`" . $_POST[
+				// 'col'] . "`"` is honest SQL identifier quoting, and it is only
+				// the absence of anything between them that makes this a shell.
 				'id'       => 'backtick_request',
 				'severity' => 'critical',
-				'pattern'  => '/`\s*\$_(POST|GET|REQUEST|COOKIE)\s*\[/i',
+				'pattern'  => '/^(?![ \t]*(?:\*|\/\/|#|\/\*))[^\n]{0,400}?`\s*\$_(?:POST|GET|REQUEST|COOKIE)\s*\[/im',
 				'label'    => 'Shell backtick execution of request data',
 			),
 			array(
@@ -191,9 +219,26 @@ class Signature_Scanner {
 				// caller's behalf — array_rand() over the admins, or a query keyed
 				// to the administrator role — and then forging a session for it is
 				// an authentication bypass with no honest form.
+				// **Creating an administrator is not selecting one**, which is
+				// where the first version of this went wrong: a PHPUnit test
+				// building a fixture (`$this->factory->user->create_and_get(
+				// array( 'role' => 'administrator' ) )` then `wp_set_current_user`)
+				// has the role literal and the sink next to each other and does
+				// nothing at all wrong — it is impersonating an account it just
+				// made. So the role literal now only counts when it is the
+				// *query* that went looking for one, and `array_rand` keeps its
+				// own arm, since picking an admin at random out of a list has no
+				// honest reading whatever built the list.
+				// **The role key is the scalar one only.** Widening it to
+				// `role__in` and a wrapping array put a critical on Backuply,
+				// whose restore flow looks up an administrator by exactly that
+				// key and then logs the caller in as one — guarded by a
+				// restore-time token no pattern can see. A critical there is a
+				// hub-side block on updating the plugin, so the rule stays on
+				// the shape the three real samples actually use.
 				'id'       => 'admin_session_forge',
 				'severity' => 'critical',
-				'pattern'  => '/(?:[\'"]role[\'"]\s*=>\s*[\'"]administrator[\'"]|array_rand)\s*[\s\S]{0,500}?wp_set_(?:auth_cookie|current_user)\s*\(/i',
+				'pattern'  => '/(?:\barray_rand\b|(?:new\s+\\\\?WP_User_Query|\bget_users)\s*\([\s\S]{0,200}?[\'"]role[\'"]\s*=>\s*[\'"]administrator[\'"])[\s\S]{0,500}?wp_set_(?:auth_cookie|current_user)\s*\(/i',
 				'label'    => 'Forges a login session for an administrator account',
 			),
 			array(
@@ -201,9 +246,26 @@ class Signature_Scanner {
 				// reach, a privileged sink is the "backdoor password" shape. An
 				// OAuth/nonce check compares the request against a stored or
 				// session value (a variable), never a constant baked into the file.
+				// **The literal has to look like a key, not like an action
+				// name**, and that is a positive test on the string itself
+				// rather than a negative one on its surroundings. Every honest
+				// match in the corpus compared a request against a *name* —
+				// `'wpsclogout'` in WP Super Cache, `'subscriptions_api'` in
+				// WooCommerce PayPal Payments, `'wp_kses_scripts'` in a
+				// shapepress-dsgvo sanitiser loop — all of them plain lowercase
+				// words. Every backdoor key is a password: `ingSojSZe*))vlv`,
+				// `8quk07&Un2bZdRY`, a 64-character hex digest. So the lookahead
+				// asks for one character that an action name does not have, a
+				// digit or a symbol. A nonce-or-capability lookahead was the
+				// other candidate and was **not** taken: two of the three honest
+				// matches guard properly and would have been cleared by it, but
+				// the third has no guard in the window at all, and a negative
+				// lookahead is evadable by writing the word `wp_verify_nonce`
+				// into a comment — a positive test on the key cannot be talked
+				// out of firing by anything the file merely says.
 				'id'       => 'hardcoded_backdoor_key',
 				'severity' => 'critical',
-				'pattern'  => '/\$_(?:GET|POST|REQUEST|COOKIE)\b[\s\S]{0,160}?(?:===?|!==?)\s*[\'"][^\'"\n]{6,}[\'"][\s\S]{0,500}?(?:wp_set_auth_cookie|wp_set_current_user|\beval\s*\(|\bcall_user_func|\bassert\s*\(|shell_exec|passthru|proc_open|\bsystem\s*\()/i',
+				'pattern'  => '/\$_(?:GET|POST|REQUEST|COOKIE)\b[\s\S]{0,160}?(?:===?|!==?)\s*[\'"](?=[^\'"\n]{0,80}[\d!@#$%^&*()+=\[\]{}<>?~|,;])[^\'"\n]{6,}[\'"][\s\S]{0,500}?(?:wp_set_auth_cookie|wp_set_current_user|\beval\s*\(|\bcall_user_func|\bassert\s*\(|shell_exec|passthru|proc_open|\bsystem\s*\()/i',
 				'label'    => 'Runs a privileged action when request data matches a hard-coded key',
 			),
 			array(
@@ -219,16 +281,264 @@ class Signature_Scanner {
 				'label'    => 'Hides user accounts from the WordPress users list',
 			),
 			array(
-				// wp_create_user()/wp_insert_user() with the administrator role is
+				// wp_create_user/wp_insert_user with the administrator role is
 				// how core's own installer seeds the first admin — so the honest
-				// form passes the credentials as form *variables*. Passing them as
-				// a constant or string literal (\s*+(?!\$) — possessive, so the
-				// whitespace cannot be given back to slip the lookahead past a
-				// leading $) is a self-planting admin, not a registration flow.
+				// form passes the credentials as form *variables*, and the
+				// hard-coded form is a self-planting admin, not a registration
+				// flow. **The test has to be on the credential values, not on
+				// the first character after the opening bracket.** The old
+				// possessive-whitespace lookahead read exactly one character and
+				// so answered a different question. The name of the function
+				// written in prose inside a comment passed it, since an empty
+				// argument list has nothing there to be a dollar sign, and the
+				// match then ran on to an unrelated administrator role 900 bytes
+				// further down; the Temporary Login plugin passed it too, since
+				// its array literal opens with a bracket while every credential
+				// inside is a variable. So the rule now reads the values: a
+				// first positional argument that is a quoted string or an
+				// ALL-CAPS constant — the status-page-widget-z shape, three
+				// constants for login, password and address — or an array whose
+				// user_login/user_pass is one of those. The scoped
+				// case-sensitivity flag keeps the constant arm upper-case under
+				// the rule's own /i, so the word array is not read as one.
 				'id'       => 'silent_admin_creation',
 				'severity' => 'critical',
-				'pattern'  => '/wp_(?:create_user|insert_user)\s*\(\s*+(?!\$)[\s\S]{0,900}?(?:set_role\s*\(\s*[\'"]administrator[\'"]|[\'"]role[\'"]\s*=>\s*[\'"]administrator[\'"])/i',
+				'pattern'  => '/wp_(?:create_user|insert_user)\s*\(\s*+(?:(?:[\'"][^\'"\n]{1,64}[\'"]|(?-i:[A-Z_][A-Z0-9_]{2,}))\s*,|(?:array\s*\(|\[)[^;]{0,300}?[\'"]user_(?:login|pass)[\'"]\s*=>\s*(?:[\'"][^\'"\n]{0,64}[\'"]|(?-i:[A-Z_][A-Z0-9_]{2,})))[\s\S]{0,900}?(?:set_role\s*\(\s*[\'"]administrator[\'"]|[\'"]role[\'"]\s*=>\s*[\'"]administrator[\'"])/i',
 				'label'    => 'Creates an administrator account from hard-coded credentials',
+			),
+			array(
+				// The June 2024 wordpress.org wave did not call wp_insert_user at
+				// all — it wrote the rows itself, which skips every hook, every
+				// capability check and every plugin watching for a new account.
+				// Nothing honest does: a plugin that wants a user calls the API,
+				// and a plugin with its own `users` table does not write
+				// `wp_capabilities` or the administrator role into it. The
+				// pairing is the discriminator, so a plugin merely *reading*
+				// $wpdb->users (a user exporter, a login-log) does not match.
+				// **The role token is spelled the way the payload spells it, not
+				// the way WordPress does.** social-warfare 4.4.7.1 opens its own
+				// mysqli connection and writes `'{$config['prefix']}capabilities'`
+				// — so a literal `wp_capabilities` never appears — and puts the
+				// role inside a double-quoted PHP string as
+				// `'a:1:{s:13:\"administrator\";b:1;}'`, where the character in
+				// front of `administrator` is a backslash, not a quote. Asking
+				// for `wp_capabilities` or `['"]administrator['"]` missed the
+				// one sample this rule was written for; `capabilities['"]` and a
+				// backslash-or-quote prefix catch both spellings.
+				'id'       => 'sql_admin_insert',
+				'severity' => 'critical',
+				'pattern'  => '/(?:INSERT\s+INTO\s+[^;\n]{0,60}?users?(?:meta)?\b[\s\S]{0,400}?(?:capabilities[\'"]|[\'"\\\\]administrator)|\$wpdb\s*->\s*insert\s*\(\s*\$wpdb\s*->\s*user(?:s|meta)\b[\s\S]{0,300}?(?:capabilities[\'"]|[\'"\\\\]administrator))/i',
+				'label'    => 'Creates an administrator by writing directly to the user tables',
+			),
+			array(
+				// The hidden administrator that comes back: `wp-compat`,
+				// `sitespeed`, `php-ini.php` and `DebugMaster` all check for
+				// their account on every load and recreate it if an operator
+				// deleted it. `silent_admin_creation` catches the form that
+				// passes the credentials inline; this catches the one that
+				// builds them into a variable first, which that rule's
+				// `(?!\$)` deliberately steps over.
+				// The discriminator is that the guard names a *literal* account:
+				// an honest registration flow asks `username_exists( $login )`
+				// about the login somebody just typed, never about a constant.
+				'id'       => 'recreated_hidden_user',
+				'severity' => 'warning',
+				'pattern'  => '/(?:username_exists|email_exists)\s*\(\s*[\'"][^\'"\n]{3,60}[\'"]\s*\)[\s\S]{0,400}?wp_(?:create_user|insert_user)\s*\(/i',
+				'label'    => 'Recreates a hard-coded user account whenever it is missing',
+			),
+			array(
+				// `lakit_bkrole`: a request parameter that decides the role of
+				// the account being created, which turns self-registration into
+				// unauthenticated administrator. Honest user management also
+				// takes a role from a form — so the discriminator is *directly*:
+				// the superglobal has to reach the role with nothing but
+				// sanitizers in between. Graded `warning` rather than
+				// `critical` because an admin-side role editor guarded by
+				// `current_user_can` can still be written this way, and it is
+				// the capability check — which no pattern can see from here —
+				// that makes it legitimate.
+				'id'       => 'request_role_assignment',
+				'severity' => 'warning',
+				'pattern'  => '/(?:wp_(?:insert|create|update)_user\s*\([\s\S]{0,300}?[\'"]role[\'"]\s*=>|(?:->|::)\s*(?:set_role|add_role)\s*\()\s*(?:[a-z_]{2,24}\s*\(\s*){0,2}\$_(?:GET|POST|REQUEST)\b/i',
+				'label'    => 'Takes a user role straight from request data',
+			),
+			array(
+				// Hiding is not the finding. White-label plugins remove their
+				// own row from the plugins list on purpose and managed hosts
+				// hide the Must-Use tab, which is why `Plugin_Census` reports
+				// the bare filter at `info` as `plugin_list_filtered`. What has
+				// no honest form is hiding *and* a privileged sink in the same
+				// file — the Balada/`wp-engine-fast-action` shape. Superglobal
+				// reads are deliberately not in the sink list: a white-label
+				// plugin's admin code reads `$_GET['page']` a few lines from
+				// its own filter, and that would be a critical finding on an
+				// honest plugin.
+				'id'       => 'self_hiding_backdoor',
+				'severity' => 'critical',
+				'pattern'  => '/(?:pre_current_active_plugins|[\'"]all_plugins[\'"]|show_advanced_plugins)[\s\S]{0,400}?(?:wp_set_auth_cookie|wp_set_current_user|wp_(?:create|insert)_user|\beval\s*\(|file_put_contents|\bunlink\s*\(|\bassert\s*\(|shell_exec|\bsystem\s*\(|base64_decode|curl_exec|wp_remote_post)/i',
+				'label'    => 'Hides itself from the plugins list next to a privileged action',
+			),
+
+			// --- Code arriving from somewhere other than wordpress.org. ---
+			// A plugin that installs code it downloaded, or that runs a
+			// structure it downloaded, is how three of the wordpress.org
+			// incidents worked. The sinks themselves are ordinary, so each rule
+			// pairs the fetch with the thing done to what came back.
+			array(
+				// `captcha` 4.3.7 and `custom-content-type-manager` 0.9.8.8 both
+				// pulled a zip from the author's own host and unpacked it as
+				// code — a self-update that wordpress.org neither published nor
+				// could withdraw. Demo-content importers download and unzip too,
+				// legitimately, which is why the *destination* is the
+				// discriminator: a demo importer unpacks into uploads, and
+				// premium self-hosting goes through core's upgrader.
+				// **The destination is the plugin directories only.** A theme
+				// target was in here and had to come out: ocean-extra installs
+				// its bundled child theme exactly that way, and both documented
+				// incidents unpacked into `wp-content/plugins`. So did
+				// `plugin_dir_path`, which names the plugin's *own* folder —
+				// where a template-library plugin legitimately unpacks assets.
+				// **And the destination is looked for on either side of the
+				// call**, because captcha 4.3.6 sets
+				// `$extractPath = ABSPATH .'wp-content/plugins/';` two lines
+				// above `unzip_file( $zipFile, $extractPath )`; reading only the
+				// call's own arguments missed the sample the rule exists for.
+				'id'       => 'remote_archive_install',
+				'severity' => 'warning',
+				'pattern'  => '/(?:download_url|wp_remote_get|curl_exec|file_get_contents)\s*\([\s\S]{0,400}?(?:(?:unzip_file|extractTo)\s*\([^;\n]{0,160}?(?:WPMU_PLUGIN_DIR|WP_PLUGIN_DIR|wp-content\/(?:mu-)?plugins)|(?:WPMU_PLUGIN_DIR|WP_PLUGIN_DIR|wp-content\/(?:mu-)?plugins)[\s\S]{0,200}?(?:unzip_file|extractTo)\s*\()/i',
+				'label'    => 'Downloads an archive and unpacks it over the plugin directories',
+			),
+			array(
+				// EssentialPlugin's `class-anylc-admin.php` fetched a body and
+				// handed it to `unserialize()`, which is PHP object injection
+				// against your own site by design. Core asks its own API in JSON
+				// and `maybe_unserialize()` — which this deliberately does not
+				// match, the `\b` refusing the `_` in front of it — is for
+				// values this site stored itself. `warning` rather than
+				// `critical`: a handful of older licensing libraries really did
+				// serialize their responses.
+				// Both spellings, because `unserialize( curl_exec( $ch ) )` puts
+				// the fetch *after* the call in source order and is the more
+				// idiomatic of the two — a rule that only read the sequential
+				// form would miss the way most people would actually write it.
+				// **The URL has to be a literal, and a variable one was tried and
+				// reverted.** EssentialPlugin's backdoor reads its endpoint with
+				// `file_get_contents( $url )`, so allowing a variable there is
+				// the only way this rule sees it — but it also matches
+				// `unserialize( file_get_contents( $file ) )`, which is what an
+				// honest settings importer does with an uploaded file, often
+				// with `allowed_classes => false` right beside it. Ocean Extra
+				// alone produced three such warnings, and a warning badges the
+				// site. The trade was not worth it: the backdoor's *critical*
+				// finding comes from `unserialize_to_dynamic_call` below, which
+				// needs no fetch at all, so nothing is lost by keeping this arm
+				// narrow.
+				'id'       => 'remote_unserialize',
+				'severity' => 'warning',
+				'pattern'  => '/(?:(?:wp_remote_retrieve_body|curl_exec|file_get_contents\s*\(\s*[\'"]https?:)[\s\S]{0,300}?\bunserialize\s*\(|\bunserialize\s*\(\s*@?(?:[a-z_]{2,24}\s*\(\s*){0,2}(?:wp_remote_retrieve_body|curl_exec|file_get_contents\s*\(\s*[\'"]https?:))/i',
+				'label'    => 'Unserializes data fetched from a remote server',
+			),
+			array(
+				// The second half of the same file, and the half with no honest
+				// reading at all: `@$clean( $this->version_cache, ... )` — a
+				// function *named* by the unserialized remote body. The variable
+				// call has to be the whole callee (`$fn(`), so `$this->fn(`,
+				// `$wpdb->get_row(` and `$args['cb'](` are all outside it.
+				// Carries the same two spellings of the fetch as the rule above.
+				// **The third arm is what catches the real EssentialPlugin
+				// sample, and it is shaped by two facts about it.** The call is
+				// in a *different method* from the `unserialize` — the remote
+				// object overwrites `$this->write`, and a later method does
+				// `$clean = $this->write; @$clean( … )` — so the window has to
+				// reach 800 bytes, far past what a fetch-anchored arm can
+				// justify. What pays for that reach is `@`: an error-suppressed
+				// call to a function whose *name* is in a variable appears
+				// nowhere in 250 popular plugins or eight real installs, which
+				// is the measurement that made this arm shippable.
+				// The arm is **tempered against line comments** (`\n` then
+				// characters that are not `//`, `#` or `*`), because the
+				// vendor's fix neuters the backdoor by commenting that one line
+				// out. Without the temper the *fixed* release is a critical
+				// finding — and since the hub's package pre-scan refuses an
+				// update carrying one, the rule would block the patch.
+				'id'       => 'unserialize_to_dynamic_call',
+				'severity' => 'critical',
+				'pattern'  => '/(?:(?:wp_remote_retrieve_body|curl_exec|file_get_contents\s*\(\s*[\'"]https?:)[\s\S]{0,300}?\bunserialize\s*\(|\bunserialize\s*\(\s*@?(?:[a-z_]{2,24}\s*\(\s*){0,2}(?:wp_remote_retrieve_body|curl_exec|file_get_contents\s*\(\s*[\'"]https?:))[\s\S]{0,300}?@?\$[a-z_]\w{0,40}\s*\(|\bunserialize\s*\([\s\S]{0,800}?\n(?:(?!\/\/|\#|\*)[^\n]){0,160}?@\s*\$[a-z_]\w{0,40}\s*\(/i',
+				'label'    => 'Calls a function named by data fetched from a remote server',
+			),
+
+			// --- Rewriting the site's own plumbing. ---
+			array(
+				// `WP-antymalwary-bot` put its own reinstaller in `wp-cron.php`,
+				// which survives every infected plugin being deleted and runs on
+				// a schedule nobody reads. Nothing legitimate writes that file:
+				// the plugins that care about cron write `DISABLE_WP_CRON` into
+				// wp-config and then *request* `wp-cron.php` over HTTP, which is
+				// why only the write sinks are here and `wp_remote_post` is not.
+				// `fopen` has to carry a write mode, or reading the file's own
+				// size would be a critical finding.
+				'id'       => 'wp_cron_overwrite',
+				'severity' => 'critical',
+				'pattern'  => '/(?:file_put_contents|put_contents)\s*\([^;\n]{0,140}wp-cron\.php|fopen\s*\([^;\n]{0,120}wp-cron\.php[^;\n]{0,24}[\'"][waxc]\+?[\'"]/i',
+				'label'    => 'Rewrites wp-cron.php from plugin code',
+			),
+			array(
+				// The June 2024 second wave and EssentialPlugin's payload both
+				// ended in wp-config.php, because it is included before anything
+				// on every request and no integrity check covers it (Layer A
+				// never compares it, by design — it is legitimately edited).
+				// But caching plugins write `define( 'WP_CACHE', true )` there
+				// and security plugins write constants, so writing the file is
+				// not the finding: writing it *next to* obfuscation, a remote
+				// fetch, a shell or an account is. Superglobals are deliberately
+				// not in that list — a security plugin's settings handler reads
+				// `$_POST` a few lines from the write it performs.
+				'id'       => 'wp_config_code_write',
+				'severity' => 'warning',
+				'pattern'  => '/(?:file_put_contents|put_contents|fwrite)\s*\([^;\n]{0,140}wp-config\.php[\s\S]{0,400}?(?:base64_decode|\beval\s*\(|gzinflate|str_rot13|shell_exec|curl_exec|wp_set_auth_cookie|wp_(?:create|insert)_user)|(?:base64_decode|\beval\s*\(|gzinflate|str_rot13|shell_exec|curl_exec|wp_set_auth_cookie|wp_(?:create|insert)_user)[\s\S]{0,400}?(?:file_put_contents|put_contents|fwrite)\s*\([^;\n]{0,140}wp-config\.php/i',
+				'label'    => 'Writes code into wp-config.php alongside obfuscation or a remote fetch',
+			),
+			array(
+				// The quietest thing the June 2024 second wave did: rewrite the
+				// `Version:` header of every *other* plugin on the site to
+				// `999.99.9`, so WordPress believes each one is newer than
+				// anything wordpress.org can offer and the site never updates
+				// out of the compromise again. A generator writing a fresh
+				// `Version:` header into a new style.css is not this; the rule
+				// needs a *replace* of an existing one, and a write back to disk
+				// within reach of it, in either order.
+				// **It also needs a plugin-directory walk in reach, and that is
+				// not optional.** UpdraftPlus Premium's addon installer rewrites
+				// the `Version:` header of `updraftplus.php` and writes it into
+				// `UPDRAFTPLUS_DIR` — its *own* folder — which is an honest
+				// plugin doing an honest thing, and it fired this rule as a
+				// critical. That plugin is not on wordpress.org, so Layer A can
+				// never suppress it: every site running it would have been told
+				// it had malware, on every scan, for ever. Requiring
+				// `WP_PLUGIN_DIR`/`WPMU_PLUGIN_DIR`/`get_plugins()`/a literal
+				// plugins path keeps a plugin rewriting a header inside its own
+				// directory silent, while the June 2024 shape — walk every
+				// *other* plugin and stamp `999.99.9` on it — still fires.
+				'id'       => 'plugin_version_rewrite',
+				'severity' => 'critical',
+				'pattern'  => '/(?:WP_PLUGIN_DIR|WPMU_PLUGIN_DIR|get_plugins\s*\(|wp-content\/(?:mu-)?plugins)[\s\S]{0,400}?(?:(?:preg_replace|str_i?replace)\s*\([^;\n]{0,100}Version\s*:[\s\S]{0,300}?(?:file_put_contents|fwrite|put_contents)|(?:file_put_contents|fwrite|put_contents)\s*\([\s\S]{0,300}?(?:preg_replace|str_i?replace)\s*\([^;\n]{0,100}Version\s*:)/i',
+				'label'    => 'Rewrites the Version: header of files on disk so updates stop',
+			),
+
+			// --- Content shown to somebody other than the site's owner. ---
+			array(
+				// SEO spam is invisible to the person paying for the site by
+				// construction: Display Widgets and EssentialPlugin's payload
+				// both served the injected pages to crawlers (or to logged-out
+				// visitors) and the ordinary page to everybody else, so nobody
+				// with a login ever saw it. Caching plugins, bot blockers and
+				// analytics all read the user agent honestly, which is why the
+				// discriminator is the remote fetch beside it: an honest
+				// crawler check decides what to *skip*, not what to download.
+				'id'       => 'seo_cloaking',
+				'severity' => 'warning',
+				'pattern'  => '/HTTP_USER_AGENT[\s\S]{0,200}?(?:googlebot|bingbot|yandex(?:bot)?|baiduspider|slurp)[\s\S]{0,400}?(?:wp_remote_retrieve_body|curl_exec|file_get_contents\s*\(\s*[\'"]https?:)/i',
+				'label'    => 'Serves search-engine crawlers remotely fetched content',
 			),
 
 			// --- Known webshell fingerprints. ---
@@ -245,6 +555,107 @@ class Signature_Scanner {
 				'label'    => 'System fingerprinting next to command execution',
 			),
 
+			// --- Campaign fingerprints. ---
+			// `webshell_marker`'s method applied to WordPress malware rather than
+			// to generic shells: a literal that published research ties to one
+			// family and that honest code has no reason to contain — a username
+			// the payload creates, an option key it writes, a file it drops, the
+			// host it reports to. No technique is described and no inference is
+			// made, so these are the cheapest rules in the table and the ones
+			// least able to be wrong; the price is that they stop working the
+			// day a campaign changes a string.
+			//
+			// They are grouped **by family, not one id per literal**, because
+			// the hub groups findings by `id` and titles each group with one
+			// label — forty ids would be forty one-line sections. Anything too
+			// generic to be safe at `critical` is deliberately left out
+			// (`counts.php`, `index.php`, `help`, `Options`, `FCS`, and the fake
+			// CVE numbers, which a security plugin's own advisory list would
+			// carry). Defanged hosts are written here with the dot escaped; the
+			// research that names them writes `example[.]com` only so the text
+			// does not auto-link.
+			array(
+				// **The usernames the payload creates are not in here, and the
+				// reason is the sharpest lesson this family has to teach.**
+				// `PluginAUTH` and `PluginGuest` were, and they fired on
+				// social-warfare **4.4.7.3 — the fixed release** — whose admin
+				// notice reads *"you can remove the users with the name
+				// PluginAUTH, PluginGuest and/or Options"* and whose cleanup
+				// code lists them in an array. A marker naming what an attacker
+				// *called* something also matches everybody who writes about it
+				// afterwards: the vendor's own remediation, a security plugin's
+				// IoC list, a hardening guide pasted into a snippet plugin. What
+				// does not get quoted in a cleanup notice is where the payload
+				// *phoned*, so the C2 address carries this rule instead — and it
+				// still catches every affected release in the wave.
+				'id'       => 'campaign_wporg_2024',
+				'severity' => 'critical',
+				'pattern'  => '/94\.156\.79\.8|\bhostpdf\.co\b|Version\s*:\s*999\.99\.9/i',
+				'label'    => 'Indicator of the June 2024 wordpress.org supply-chain malware',
+			),
+			array(
+				// **Payload artefacts only — never the compromised vendor's own
+				// identifiers.** `essentialplugin.com`, `wpos-analytics` and
+				// `class-anylc-admin` were all in here and all had to come out:
+				// the vendor domain is in the `Plugin URI`/`Author URI` header
+				// of every one of their 31 plugins, the `wpos-analytics/`
+				// directory ships in the *clean* 2.6.6 release, and the fixed
+				// 2.6.9.1 still contains the file and the domain with only the
+				// call commented out. Matching any of them reports a critical
+				// on every site running any of those plugins at any version —
+				// and, because the hub's package pre-scan refuses an update
+				// carrying a critical finding, also **blocks the very update
+				// that fixes it**. The dormant `unserialize` in the fixed
+				// release is correctly a `remote_unserialize` warning and that
+				// is the right loudness for it.
+				'id'       => 'campaign_supply_chain_2026',
+				'severity' => 'critical',
+				'pattern'  => '/wp-comments-posts\.php|nw9xQmK4|\b_wpc_(?:ak|uid)\b|class-wp-locale-helper\.php|\blakit_bkrole\b|gravityapi\.org|bookmark-canonical\.php|194\.76\.217\.28|\btidio\.cc\b|content-delivery-helper|\bdeveloper_api1\b|emer-run\.php|\bfontswp\.com/i',
+				'label'    => 'Indicator of the 2025-26 plugin supply-chain compromises',
+			),
+			array(
+				'id'       => 'campaign_wp_vcd',
+				'severity' => 'critical',
+				'pattern'  => '/WP_CD_CODE|WP_URL_CD|wp-vcd\.php|class\.(?:theme|plugin)-modules\.php|\barilns\.(?:com|pw|top)|\btrilns\.com|\bratots\.com|ins\.spekt\.pw|vestathemes\.com/i',
+				'label'    => 'Indicator of the WP-VCD malware carried by nulled plugins and themes',
+			),
+			array(
+				'id'       => 'campaign_fake_admin_plugin',
+				'severity' => 'critical',
+				'pattern'  => '/emergency_login_all_admins|adminbackup@wordpress\.org|\bmr_administartor\b|\bwpsecuritypatch\b|wpress-security-wordpress|\bpedro68\b|wp-engine-fast-action|\b94uh9ubh6e1x\b/i',
+				'label'    => 'Indicator of a fake plugin that plants a hidden administrator',
+			),
+			array(
+				// Four markers were dropped from this rule under one test —
+				// *could honest code contain this?* — and all four failed it.
+				// `custom_js_for_specific_pages` and
+				// `Flexible_js_for_specific_pages` are what a per-page JavaScript
+				// plugin would genuinely call that function; `wp_is_mobile_fix`
+				// is shaped exactly like a compatibility shim for core's own
+				// `wp_is_mobile()`; `inital.php` is a typo, and a typo is
+				// something honest code demonstrably can contain; `DebugMaster`
+				// is an ordinary product name. None of them cost coverage:
+				// SocGholish, AccessPress and the DebugMaster campaign are each
+				// still caught by their C2 hosts in `malware_c2_host`, which is
+				// the more durable half of a fingerprint anyway.
+				'id'       => 'campaign_planted_plugin',
+				'severity' => 'critical',
+				'pattern'  => '/\bwp-zexit\b|\bwp-felody\b|\bbeloved-pbn\b|WP-antymalwary-bot|WordfenceSecurity\.php|\bDEpjndDbNc\b|\btEcaKKXEsb\b/i',
+				'label'    => 'Indicator of a plugin-shaped payload planted after a break-in',
+			),
+			array(
+				'id'       => 'campaign_legacy_wporg',
+				'severity' => 'critical',
+				'pattern'  => '/CCTM_Communicator|cptch_wp_auto_update|\bwordpresscore\.com|\bsimplywordpress\.net|\bstopspam\.io|\bgeoip2\.io|\bmaxmind\.io|\bw-p\.io|\bcloud-wp\.org|cloud\.wpserve\.org|\bwpconnect\.org|wp-theme-connect\.com/i',
+				'label'    => 'Indicator of the 2016-2019 wordpress.org plugin compromises',
+			),
+			array(
+				'id'       => 'malware_c2_host',
+				'severity' => 'critical',
+				'pattern'  => '/xfer\.abcxyz\.stream|decentralappps\.com|https?:\/\/(?:[\w-]+\.)*wp(?:gate|srv|sys|ops)\.zip|eeatgoodx\.com|gitbrancher\.com|funcallback\.com|asyncfunctionapi\.com|woocommerce-check\.com|steamycomfort\.fun|kickstar-xbloom\.info|persistancejs\.store|phnwcloud\.qpon|hello-mywordl\.info|\bwp-tracker\.com/i',
+				'label'    => 'Contacts a command-and-control host named in published malware research',
+			),
+
 			// --- Obfuscation techniques. ---
 			array(
 				'id'       => 'obfuscated_superglobal',
@@ -253,22 +664,78 @@ class Signature_Scanner {
 				'label'    => 'Superglobal accessed through an obfuscated name',
 			),
 			array(
+				// **Length was the wrong question.** A run of forty `\xNN`
+				// escapes is how Symfony's Normalizer and AbstractUnicodeString
+				// write their frequency-ordered ASCII table and how Zend's Mime
+				// writes its byte table — printable ASCII, so no "is it binary?"
+				// test separates them either. What no table can do is *spell*
+				// something: a frequency-ordered alphabet holds each character
+				// once and an ascending one is monotonic, so neither can put
+				// `e`,`v`,`a`,`l` next to each other. The rule therefore asks
+				// what the escapes decode to, four characters at a time, with
+				// each letter written as the hex class covering both its cases
+				// (`e` is `\x65` or `\x45`, hence `\x[46]5`) — `eval`, `se64`
+				// (base64), `_POS`/`_GET`/`_REQ`/`_COO`, `sser` (assert),
+				// `syst`, `hell` (shell_exec), `ssth` (passthru), `zinf`
+				// (gzinflate), `_rot` (str_rot13), `e_fu` (create_function) and
+				// `e_pu` (file_put_contents). It overlaps `obfuscated_superglobal`
+				// on exactly one shape — `$GLOBALS['\x5f\x50…']` raises both —
+				// and the two are asking different questions on purpose: that
+				// rule fires on the `$GLOBALS['\x` *context* whatever the
+				// escapes say, this one on what they say wherever they are, so
+				// `${"\x5f\x50\x4f\x53\x54"}` is caught here and nowhere else.
 				'id'       => 'long_hex_string',
 				'severity' => 'warning',
-				'pattern'  => '/(?:\\\\x[0-9a-f]{2}){40,}/i',
-				'label'    => 'Long hex-escaped string (common in packed malware)',
+				'pattern'  => '/\\\\x(?:[46]5\\\\x[57]6\\\\x[46]1\\\\x[46]c|5f\\\\x(?:[57]0\\\\x[46]f\\\\x[57]3|[46]7\\\\x[46]5\\\\x[57]4|[57]2\\\\x[46]5\\\\x[57]1|[46]3\\\\x[46]f\\\\x[46]f|[57]2\\\\x[46]f\\\\x[57]4)|[57]3\\\\x(?:[46]5\\\\x36\\\\x34|[57]3\\\\x(?:[46]5\\\\x[57]2|[57]4\\\\x[46]8)|[57]9\\\\x[57]3\\\\x[57]4)|[46]8\\\\x[46]5\\\\x[46]c\\\\x[46]c|[57]a\\\\x[46]9\\\\x[46]e\\\\x[46]6|[46]5\\\\x5f\\\\x[57]0\\\\x[57]5|[46]5\\\\x5f\\\\x[46]6\\\\x[57]5)/i',
+				'label'    => 'Hex-escaped run spelling a dangerous function or superglobal name',
 			),
 			array(
+				// A 500-character base64 literal is a font, a wasm module, an
+				// icon or a lookup table far more often than it is a payload —
+				// 38 of them across 250 plugins, six in core, none of them
+				// malware. **The blob is only interesting if the file decodes
+				// it**, so the rule now wants a `base64_decode(` wrapped around
+				// it or following within a couple of lines. That is what
+				// separates a data URI from a dropper, and it clears both PHP
+				// survivors as well: WooCommerce PayPal Payments' Apple Pay
+				// validation string and Smart Slider's stored style value are
+				// pushed into arrays, never decoded in place.
 				'id'       => 'long_base64_blob',
 				'severity' => 'warning',
-				'pattern'  => '/[\'"][A-Za-z0-9+\/]{500,}={0,2}[\'"]/',
-				'label'    => 'Very long base64 blob embedded in code',
+				'pattern'  => '/base64_decode\s*\(\s*[\'"][A-Za-z0-9+\/]{500,}={0,2}[\'"]|[\'"][A-Za-z0-9+\/]{500,}={0,2}[\'"][\s\S]{0,300}?base64_decode\s*\(/',
+				'label'    => 'Very long base64 blob the file decodes in place',
 			),
 			array(
+				// Three separate defects made this the loudest rule in the
+				// table (83 files across 250 plugins, five in core, none of them
+				// malware). `[01]` with an optional quote either side matched
+				// the `1` of `width="100%"`; no word boundary meant
+				// `marginwidth="0"` and `frameborder=…` neighbours matched; and
+				// the hidden-iframe *technique* is not "an invisible iframe" —
+				// jQuery blockUI and plupload both create one deliberately, and
+				// core's oEmbed template is a `%1$s` placeholder. What makes an
+				// invisible iframe malware is where it points, so the tag must
+				// also carry an **external** `src` (absolute or protocol-
+				// relative); `javascript:`, `about:blank`, a PHP variable and a
+				// printf placeholder are all left alone. A same-origin path is
+				// deliberately out of reach too — that is the price of the
+				// lookahead, and it buys back a rule an agency will read.
+				// **One host is carved out**, and only one: Google Tag Manager's
+				// `ns.html` container is published by Google as a zero-by-zero
+				// `display:none;visibility:hidden` iframe and pasted verbatim
+				// into a large share of every fleet — the consent plugins alone
+				// emit it twice. Nothing structural separates it from an
+				// injected one, so the choice was between naming it and having
+				// the rule fire on most managed sites. The hole it leaves is an
+				// attacker pointing that same iframe at a container of their
+				// own, which buys them nothing this rule was watching: the
+				// noscript iframe runs only for visitors without JavaScript, and
+				// the `<script>` half of the same snippet — the half that can
+				// actually load a skimmer — is not an iframe at all.
 				'id'       => 'hidden_iframe',
 				'severity' => 'warning',
-				'pattern'  => '/<iframe[^>]*(?:width\s*=\s*[\'"]?[01][\'"]?|display\s*:\s*none|visibility\s*:\s*hidden)/i',
-				'label'    => 'Hidden iframe',
+				'pattern'  => '/<iframe\b(?=[^>]{0,400}(?<![-\w])src\s*=\s*[\'"]?(?:https?:)?\/\/(?!(?:www\.)?googletagmanager\.com\/ns\.html))[^>]{0,400}?(?:\b(?:width|height)\s*=\s*[\'"]?[01](?![\d.%])|display\s*:\s*none|visibility\s*:\s*hidden)/i',
+				'label'    => 'Hidden iframe loading an external URL',
 			),
 		);
 	}
@@ -330,6 +797,43 @@ class Signature_Scanner {
 			return array();
 		}
 
+		$findings = self::scan_stream( $handle, $relative, $in_uploads );
+
+		fclose( $handle ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+		return $findings;
+	}
+
+	/**
+	 * Scan an already-open stream and return any findings.
+	 *
+	 * The whole of the scan: `scan_file()` is this plus opening the file, and
+	 * every rule sees exactly the same bytes either way. Split out because a
+	 * rule can only be trusted once it has been run against real payloads, and
+	 * the corpora those come from (the wordpress.org SVN, a sample feed) must
+	 * never be written to this machine's disk to be read — a webshell is
+	 * quarantined within seconds of touching it, and a copy left behind is a
+	 * live backdoor sitting in a checkout. A stream can be a socket, a
+	 * `php://memory` buffer or a zip entry, so nothing has to land.
+	 *
+	 * The extension test behind `php_in_uploads` reads `$relative` rather than
+	 * a filesystem path for the same reason; the two always name the same file
+	 * and therefore carry the same extension.
+	 *
+	 * @param resource $handle     Open, readable stream positioned at the start.
+	 * @param string   $relative   Site-relative path (what gets reported).
+	 * @param bool     $in_uploads Whether the file lives under wp-content/uploads.
+	 * @return array List of finding arrays.
+	 */
+	public static function scan_stream( $handle, $relative, $in_uploads = false ) {
+		// `scan_file()` never passes a bad handle, but this is a public entry
+		// point now: `feof()` on a non-resource is a TypeError on PHP 8, and a
+		// scan that fatals mid-walk is worse than one that skips a file — the
+		// `Plugin::safe_init` reasoning, applied to the one caller this class
+		// does not own.
+		if ( ! is_resource( $handle ) ) {
+			return array();
+		}
+
 		$findings = array();
 		$seen     = array();
 		$patterns = self::patterns();
@@ -383,7 +887,7 @@ class Signature_Scanner {
 			// off fleet-wide has to actually stop firing, whichever mechanism
 			// raises it.
 			if ( $in_uploads && ! isset( $seen['php_in_uploads'] ) && ! self::withdrawn( 'php_in_uploads' )
-				&& self::is_non_php_extension( $path )
+				&& self::is_non_php_extension( $relative )
 				&& preg_match( '/<\?(?:php|=)([\x09\x0A\x0D\x20-\x7E]{10,})/i', $text, $m, PREG_OFFSET_CAPTURE )
 				&& preg_match_all( '/[A-Za-z]/', $m[1][0] ) >= self::MIN_LETTERS_AFTER_TAG ) {
 				$seen['php_in_uploads'] = true;
@@ -405,7 +909,6 @@ class Signature_Scanner {
 			$carry      = substr( $text, $consumed );
 		}
 
-		fclose( $handle ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
 		return $findings;
 	}
 
