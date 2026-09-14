@@ -342,6 +342,16 @@ class Restore_Manager {
 		// ---- Pre-flight -----------------------------------------------------
 		if ( self::before( $step, Restore_Status::STEP_DOWNLOAD ) ) {
 			Restore_Status::begin_step( Restore_Status::STEP_CHECKING );
+
+			// Before anything is downloaded, let alone replaced: the settings
+			// row holding this site's pairing is about to be overwritten by the
+			// backup's, and after that instant there is nothing left to read it
+			// from. Into the working directory rather than an option, because
+			// the swap destroys every option row there is. See `Identity`.
+			if ( ! Identity::capture( $work ) ) {
+				Restore_Status::log( 'Could not record this site\'s own credentials before restoring; if this backup came from another site, the hub may not be able to reach this one afterwards.' );
+			}
+
 			$report = array_merge( $report, self::preflight( $job ) );
 			Restore_Status::update( array( 'report' => $report ) );
 			Restore_Status::finish_step( Restore_Status::STEP_CHECKING );
@@ -501,8 +511,14 @@ class Restore_Manager {
 			if ( ! empty( $report['prefix']['remap'] ) ) {
 				$report['prefix']['tables'] = isset( $result['remapped'] ) ? (int) $result['remapped'] : 0;
 				$report['prefix']           = Prefix_Remap::repair_keys( $report['prefix'], $log );
-				Restore_Status::update( array( 'report' => $report ) );
 			}
+
+			// And here for the same reason, at the first moment the restored
+			// options table exists: from the swap until this runs, the site is
+			// answering the hub under whatever pairing the backup carried, and
+			// every signed call is refused as an unknown key.
+			$report['identity'] = Identity::reapply( $work, $log );
+			Restore_Status::update( array( 'report' => $report ) );
 
 			Restore_Status::finish_step( Restore_Status::STEP_DATABASE, self::db_progress( $result ) );
 

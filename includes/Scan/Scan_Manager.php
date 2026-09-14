@@ -408,6 +408,17 @@ class Scan_Manager {
 				}
 
 				$in_uploads = '' !== $uploads && 0 === strpos( $path, $uploads );
+
+				// Asked before Layer B's own gate, which skips anything over
+				// 3 MB and anything outside its source-file extension list — and
+				// a 60 MB installer is precisely the file this asks about. Below
+				// the `verified` check on purpose: a platform binary shipped
+				// inside a published plugin release is not a finding.
+				$binary = Executable_Scanner::inspect( $path, $relative, $in_uploads );
+				if ( ! empty( $binary ) ) {
+					$state['findings'] = array_merge( $state['findings'], $binary );
+				}
+
 				if ( ! Signature_Scanner::should_scan( $path, $in_uploads ) ) {
 					continue;
 				}

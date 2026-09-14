@@ -119,6 +119,20 @@ class Settings_Store {
 	}
 
 	/**
+	 * Drop the in-request cache, so the next read goes back to the database.
+	 *
+	 * Exists for exactly one caller: a restore replaces the whole options table
+	 * partway through the request that is performing it, so everything read
+	 * before that instant — including this cache — describes a row that no
+	 * longer exists. `save()` merges over `all()`, so writing without flushing
+	 * first would quietly put the *pre-restore* settings back over the ones the
+	 * restore just brought in. See `Restore\Identity`.
+	 */
+	public static function flush() {
+		self::$cache = null;
+	}
+
+	/**
 	 * Dot-path getter, e.g. get( 'client.api_key' ).
 	 *
 	 * @param string $path     Dot-delimited key path.

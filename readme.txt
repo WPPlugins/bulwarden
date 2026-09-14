@@ -4,7 +4,7 @@ Tags: maintenance, security, backup, malware, monitoring
 Requires at least: 6.0
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.25.0
+Stable tag: 1.26.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -465,6 +465,45 @@ re-pair the site with your hub after updating, and re-enter the backup
 passphrase. Existing backups still need the old passphrase to decrypt.
 
 == Changelog ==
+
+= 1.26.0 =
+* New: **the scan now reports program files stored on your site.** A malware scan
+  reads code — PHP, JavaScript, page templates — so an installer or a program
+  sitting in your media library was invisible to it. That is the commonest thing
+  a compromised WordPress site is actually used for: not defacing the site, but
+  quietly hosting a file that is mailed out to other people, until the domain is
+  flagged by Google Safe Browsing or the host suspends the account. These are now
+  listed on the security tab.
+* New: a program stored under a name that says otherwise — a Windows or Linux
+  program saved as `.jpg`, `.pdf` or `.mp4` in the uploads folder — is reported as
+  a critical finding. There is no innocent reason for one, and it is exactly how
+  such a file is kept out of sight.
+* New: a program file found inside `wp-admin` or `wp-includes` is reported as
+  critical. WordPress itself ships none, in any language.
+* New: every one of these findings carries a SHA-256 checksum of the file, shown
+  next to it in your provider's dashboard. That is the part your provider can act
+  on: it identifies the file itself, so it can be checked against a malware
+  database and recognised if the same file turns up on another site.
+* Note: an ordinary program file elsewhere on the site is reported for
+  information only. It never marks the site as infected and never triggers an
+  alert — a business that distributes its own software has every right to store
+  one, and the scan says so rather than crying wolf.
+
+= 1.25.1 =
+* Fix: **a restore no longer hands this site another site's identity.** WordPress
+  keeps this plugin's settings in the database, so restoring a backup made on a
+  *different* site replaced this site's connection credentials with that site's —
+  and from that moment your provider's hub could not reach this site at all: no
+  health checks, no cron, no scans, no backups. Putting it right meant logging in
+  and pairing the site again by hand. The credentials, the hub address and the
+  backup passphrase are now carried across a restore and put back the instant the
+  database is in place. Everything else in the backup's settings is restored as
+  before.
+* Fix: the backup passphrase was replaced the same way, so the next backup was
+  encrypted with a passphrase recorded for a different site — something nobody
+  would discover until the day they needed it.
+* Fix: a backup no longer carries its own "restore in progress" marker, which
+  could drop one run's state onto a site part-way through another.
 
 = 1.25.0 =
 * New: **a backup can now be restored onto a site whose database tables are named

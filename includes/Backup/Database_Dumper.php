@@ -564,11 +564,25 @@ class Database_Dumper {
 	/**
 	 * Rows deliberately left out of a table's dump, as a WHERE condition.
 	 *
-	 * The options table drops this plugin's live-backup status row — restoring
-	 * it would make the restored site believe the very backup being restored is
-	 * still running, blocking new backups until the stale-lock TTL passes —
-	 * and core's update-check transients, which are regenerated on the next
-	 * check and only bloat the dump.
+	 * The options table drops this plugin's two live-run rows and core's
+	 * update-check transients, which are regenerated on the next check and only
+	 * bloat the dump.
+	 *
+	 * **Both run rows describe work in progress, and work in progress is never
+	 * a thing to restore.** `bulw_backup_status` would make the restored site
+	 * believe the very backup being restored is still running, blocking new
+	 * backups until the stale-lock TTL passes. `bulw_restore_status` is the same
+	 * mistake one operation over, and a nastier one: a site is *restoring* when
+	 * that row lands, and what lands is a different run's job — another site's
+	 * download token, another step, another cursor. The swap destroys the live
+	 * row either way (the new table simply does not have it, and the running
+	 * tick recreates it at its next cursor save), so what this exclusion buys is
+	 * that a **stale** row cannot take its place in the window between the two.
+	 *
+	 * Note what is deliberately *not* excluded: `bulw_settings`. It has to exist
+	 * after a restore or the site is left unpaired with no credentials at all,
+	 * which is worse than the problem. The five keys inside it that must not
+	 * travel are carried across the import instead — see `Restore\Identity`.
 	 *
 	 * @param string $table Table name.
 	 * @return string SQL condition, or '' for "dump everything".
@@ -578,7 +592,8 @@ class Database_Dumper {
 
 		if ( $table === $wpdb->options ) {
 			// Backslash-escaped underscores: literal matches, not LIKE wildcards.
-			return "`option_name` <> '" . Backup_Status::OPTION . "' AND `option_name` NOT LIKE '\\_site\\_transient\\_update\\_%'";
+			return "`option_name` NOT IN ('" . Backup_Status::OPTION . "', '" . \JGMaintenance\Restore\Restore_Status::OPTION . "')"
+				. " AND `option_name` NOT LIKE '\\_site\\_transient\\_update\\_%'";
 		}
 		return '';
 	}
