@@ -56,6 +56,7 @@ defined( 'ABSPATH' ) || exit;
 
 // phpcs:disable WordPress.DB.DirectDatabaseQuery -- replaying a SQL dump is inherently a set of direct, uncacheable statements; this rule is already excluded project-wide in phpcs.xml.dist.
 // phpcs:disable WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- restoring a SQL dump means replaying its statements verbatim; table identifiers cannot be bound via $wpdb->prepare(). Everything here is parsed from this site's own encrypted backup, decryptable only with the passphrase configured locally, never from a request.
+// phpcs:disable WordPress.Security.EscapeOutput.ExceptionNotEscaped -- same reasoning as `Restore_Manager`: these messages are reported to the hub, never rendered here, and they quote `$wpdb->last_error` verbatim — HTML-escaping a MySQL error turns every table name it names into `&#039;wp_posts&#039;` on the page that is meant to explain the failure.
 
 /**
  * Streams and executes a .sql dump through $wpdb.
@@ -107,6 +108,12 @@ class Database_Importer {
 	 *                                   swap it in (requires the RENAME privilege).
 	 *     @type string   $options_table Name of this install's options table;
 	 *                                   failures against it are fatal.
+	 *     @type array    $prefix        A `Prefix_Remap` plan. When its `remap` is
+	 *                                   set, every table the dump names under the
+	 *                                   backup's prefix is replayed under this
+	 *                                   install's instead — so `$options_table`
+	 *                                   and the temporary names below are the
+	 *                                   post-rename names throughout.
 	 *     @type array    $cursor        Resumption state from a previous return.
 	 *     @type callable $should_pause  Returns true when this tick is out of time.
 	 *     @type callable $on_progress   Called with ( array $cursor, array $stats ).
@@ -120,6 +127,7 @@ class Database_Importer {
 
 		$atomic        = ! empty( $opts['atomic'] );
 		$options_table = isset( $opts['options_table'] ) ? (string) $opts['options_table'] : '';
+		$remap         = isset( $opts['prefix'] ) && is_array( $opts['prefix'] ) ? $opts['prefix'] : array();
 		$should_pause  = isset( $opts['should_pause'] ) && is_callable( $opts['should_pause'] ) ? $opts['should_pause'] : null;
 		$on_progress   = isset( $opts['on_progress'] ) && is_callable( $opts['on_progress'] ) ? $opts['on_progress'] : null;
 		$log           = isset( $opts['log'] ) && is_callable( $opts['log'] ) ? $opts['log'] : null;
@@ -142,6 +150,9 @@ class Database_Importer {
 		$max_packet = self::max_allowed_packet();
 		if ( $log && $state['offset'] <= 0 ) {
 			call_user_func( $log, sprintf( 'Database import: atomic %s, max_allowed_packet %s.', $atomic ? 'on' : 'off', size_format( $max_packet ) ) );
+			if ( ! empty( $remap['remap'] ) ) {
+				call_user_func( $log, sprintf( 'Renaming the backup\'s tables from "%s" to "%s" as they are replayed; wp-config.php is not touched.', $remap['from'], $remap['to'] ) );
+			}
 		} elseif ( $log ) {
 			call_user_func( $log, sprintf( 'Database import: resuming at byte %d (%d tables already swapped in).', $state['offset'], count( $state['completed'] ) ) );
 		}
@@ -165,7 +176,7 @@ class Database_Importer {
 						// Trailing statement with no final newline.
 						$tail = rtrim( $buffer, ";\n" );
 						if ( '' !== trim( $tail ) ) {
-							self::run_statement( $tail, $state, $atomic, $options_table, $max_packet, $log );
+							self::run_statement( $tail, $state, $atomic, $options_table, $max_packet, $log, $remap );
 							$state['offset'] += strlen( $buffer );
 						}
 						break;
@@ -183,7 +194,7 @@ class Database_Importer {
 				$consumed  = $pos + 2;
 				$buffer    = substr( $buffer, $consumed );
 
-				self::run_statement( $statement, $state, $atomic, $options_table, $max_packet, $log );
+				self::run_statement( $statement, $state, $atomic, $options_table, $max_packet, $log, $remap );
 				$state['offset'] += $consumed;
 
 				if ( $on_progress && 0 === $state['attempted'] % self::PROGRESS_EVERY ) {
@@ -259,9 +270,11 @@ class Database_Importer {
 			'completed'        => array(),
 			'atomic_skipped'   => array(),
 			'atomic'           => (bool) $atomic,
+			'remapped'         => 0,
+			'remap_from'       => array(),
 		);
 
-		foreach ( array( 'offset', 'attempted', 'statements', 'failed', 'tables_created', 'views', 'routines', 'routines_failed', 'oversized', 'errors_dropped' ) as $key ) {
+		foreach ( array( 'offset', 'attempted', 'statements', 'failed', 'tables_created', 'views', 'routines', 'routines_failed', 'oversized', 'errors_dropped', 'remapped' ) as $key ) {
 			if ( isset( $cursor[ $key ] ) ) {
 				$state[ $key ] = (int) $cursor[ $key ];
 			}
@@ -271,7 +284,7 @@ class Database_Importer {
 				$state[ $key ] = (string) $cursor[ $key ];
 			}
 		}
-		foreach ( array( 'errors', 'completed', 'atomic_skipped' ) as $key ) {
+		foreach ( array( 'errors', 'completed', 'atomic_skipped', 'remap_from' ) as $key ) {
 			if ( isset( $cursor[ $key ] ) && is_array( $cursor[ $key ] ) ) {
 				$state[ $key ] = $cursor[ $key ];
 			}
@@ -338,6 +351,7 @@ class Database_Importer {
 			'errors_truncated' => $state['errors_dropped'] > 0,
 			'atomic'           => (bool) $state['atomic'],
 			'atomic_skipped'   => $state['atomic_skipped'],
+			'remapped'         => $state['remapped'],
 		);
 	}
 
@@ -350,15 +364,23 @@ class Database_Importer {
 	 * @param string   $options_table This install's options table.
 	 * @param int      $max_packet    Server's max_allowed_packet.
 	 * @param callable $log           Logger, or null.
+	 * @param array    $remap         Prefix plan (see Prefix_Remap), or empty.
 	 * @throws \RuntimeException On an unsurvivable failure.
 	 */
-	private static function run_statement( $raw, array &$state, $atomic, $options_table, $max_packet, $log ) {
+	private static function run_statement( $raw, array &$state, $atomic, $options_table, $max_packet, $log, array $remap = array() ) {
 		$routine = self::routine_from_comment( $raw );
 		if ( null !== $routine ) {
 			// Routines and triggers reference the real table names, so they can
 			// only be created after every table has been swapped into place —
 			// which the dump guarantees by emitting them last.
 			self::switch_table( '', $state, $atomic, $log );
+			// A trigger names the table it hangs off and a procedure body names
+			// whatever it touches, so a renamed table has to be renamed here too.
+			// Only the backquoted spellings can be: a body referring to a table
+			// unquoted is beyond reach, which is why `routines_failed` exists.
+			if ( ! empty( $remap['remap'] ) ) {
+				$routine = Prefix_Remap::map_all( $remap, $routine );
+			}
 			self::execute( $routine, self::KIND_ROUTINE, '', $state, $options_table, $max_packet, $log );
 			return;
 		}
@@ -370,6 +392,19 @@ class Database_Importer {
 
 		$kind  = self::classify( $statement );
 		$table = self::target_identifier( $statement, $kind );
+
+		if ( ! empty( $remap['remap'] ) ) {
+			// Done first, so everything below — the atomic temporary name, the
+			// options-table guard, the report — sees the name this site will
+			// actually carry, and nothing downstream has to know a rename
+			// happened at all.
+			$mapped = Prefix_Remap::map( $remap, $table );
+			if ( self::KIND_CREATE_TABLE === $kind ) {
+				self::note_remap( $table, $mapped, $state, $remap );
+			}
+			$statement = self::remap_statement( $statement, $kind, $table, $mapped, $remap );
+			$table     = $mapped;
+		}
 
 		// A view is never built under a temporary name: it holds no rows, it is
 		// cheap to recreate, and its definition names the real tables.
@@ -408,6 +443,114 @@ class Database_Importer {
 		}
 
 		self::execute( $statement, $kind, '', $state, $options_table, $max_packet, $log );
+	}
+
+	/**
+	 * One statement, with the backup's prefix swapped for this install's.
+	 *
+	 * Three shapes, deliberately handled differently. A view's statement is
+	 * mapped token by token, because its definition names the tables it reads
+	 * as well as the view itself. A table statement has exactly one identifier
+	 * worth touching and it is the first token, so it is rewritten by position —
+	 * never token by token, because an `INSERT`'s values are arbitrary site data
+	 * and a backquote inside a post could otherwise be read as an identifier.
+	 * A `CREATE TABLE` additionally names the tables its foreign keys point at,
+	 * which have been renamed along with everything else.
+	 *
+	 * @param string $statement SQL.
+	 * @param int    $kind      One of the KIND_* constants.
+	 * @param string $from      Table name as the dump carries it.
+	 * @param string $to        Table name this install will carry.
+	 * @param array  $remap     Prefix plan.
+	 * @return string
+	 * @throws \RuntimeException When the renamed table cannot exist.
+	 */
+	private static function remap_statement( $statement, $kind, $from, $to, array $remap ) {
+		if ( self::KIND_CREATE_VIEW === $kind || self::KIND_DROP_VIEW === $kind ) {
+			return Prefix_Remap::map_all( $remap, $statement );
+		}
+
+		if ( '' !== $from && $from !== $to ) {
+			if ( strlen( $to ) > self::MAX_IDENTIFIER ) {
+				// Only reachable when this site's prefix is the longer one. The
+				// table cannot be created under the new name at all, so say which
+				// one and stop rather than fail every statement that follows.
+				throw new \RuntimeException(
+					sprintf(
+						'Renaming "%1$s" onto this site would produce "%2$s", which is longer than the %3$d characters MySQL allows for a table name, so the restore was stopped. Restore this backup onto an install whose $table_prefix is no longer than "%4$s".',
+						$from,
+						$to,
+						self::MAX_IDENTIFIER,
+						isset( $remap['from'] ) ? $remap['from'] : ''
+					)
+				);
+			}
+			$statement = self::rewrite_identifier( $statement, $from, $to );
+		}
+
+		if ( self::KIND_CREATE_TABLE === $kind && self::has_constraint( $statement ) ) {
+			$statement = self::remap_references( $statement, $remap );
+		}
+
+		return $statement;
+	}
+
+	/**
+	 * The tables a `CREATE TABLE`'s foreign keys point at, mapped.
+	 *
+	 * @param string $statement SQL.
+	 * @param array  $remap     Prefix plan.
+	 * @return string
+	 */
+	private static function remap_references( $statement, array $remap ) {
+		return (string) preg_replace_callback(
+			'/\bREFERENCES\s+`((?:[^`]|``)+)`/i',
+			static function ( $m ) use ( $remap ) {
+				$name = str_replace( '``', '`', $m[1] );
+				return 'REFERENCES `' . str_replace( '`', '``', Prefix_Remap::map( $remap, $name ) ) . '`';
+			},
+			(string) $statement
+		);
+	}
+
+	/**
+	 * Record which of the dump's tables became which, and refuse a collision.
+	 *
+	 * A dump carries every table in the database it was made from, which on
+	 * cheap shared hosting is routinely two WordPress installs. If the second
+	 * one's prefix happens to be the prefix this site uses, renaming the first
+	 * onto it would make two different tables claim one name and the later
+	 * `CREATE` would silently replace the earlier table's data. Nothing about
+	 * that is recoverable afterwards, so it is fatal at the moment it is
+	 * noticed — before the second table's own rows have been written.
+	 *
+	 * @param string $from  Table name as the dump carries it.
+	 * @param string $to    Table name this install will carry.
+	 * @param array  $state Internal state, by reference.
+	 * @param array  $remap Prefix plan.
+	 * @throws \RuntimeException When two of the dump's tables map onto one name.
+	 */
+	private static function note_remap( $from, $to, array &$state, array $remap ) {
+		if ( '' === $to ) {
+			return;
+		}
+
+		if ( isset( $state['remap_from'][ $to ] ) && $state['remap_from'][ $to ] !== $from ) {
+			throw new \RuntimeException(
+				sprintf(
+					'Renaming this backup would give two of its tables the same name: "%1$s" and "%2$s" would both become "%3$s". The backup was made from a database holding more than one WordPress install, so the restore was stopped. Restore it onto an install whose $table_prefix is already "%4$s".',
+					$state['remap_from'][ $to ],
+					$from,
+					$to,
+					isset( $remap['from'] ) ? $remap['from'] : ''
+				)
+			);
+		}
+
+		$state['remap_from'][ $to ] = $from;
+		if ( $from !== $to ) {
+			++$state['remapped'];
+		}
 	}
 
 	/**
@@ -513,12 +656,10 @@ class Database_Importer {
 
 		if ( '' !== (string) $wpdb->last_error ) {
 			throw new \RuntimeException(
-				esc_html(
-					sprintf(
-						'Could not put the restored copy of %s in place (%s). The site\'s own table has been left untouched.',
-						$table,
-						$wpdb->last_error
-					)
+				sprintf(
+					'Could not put the restored copy of %s in place (%s). The site\'s own table has been left untouched.',
+					$table,
+					$wpdb->last_error
 				)
 			);
 		}
@@ -561,7 +702,7 @@ class Database_Importer {
 				call_user_func( $log, $message );
 			}
 			if ( $is_options ) {
-				throw new \RuntimeException( esc_html( $message ) );
+				throw new \RuntimeException( $message );
 			}
 			self::check_budget( $state );
 			return;
@@ -605,12 +746,12 @@ class Database_Importer {
 		// site — pressing on would report a success nobody can use.
 		if ( self::KIND_CREATE_TABLE === $kind && 0 === $state['tables_created'] ) {
 			throw new \RuntimeException(
-				esc_html( 'The first table could not be created, so the restore was stopped before it could do any damage: ' . $error )
+				'The first table could not be created, so the restore was stopped before it could do any damage: ' . $error
 			);
 		}
 		if ( $is_options ) {
 			throw new \RuntimeException(
-				esc_html( 'The options table could not be restored, which would leave the site unusable, so the restore was stopped: ' . $error )
+				'The options table could not be restored, which would leave the site unusable, so the restore was stopped: ' . $error
 			);
 		}
 
@@ -627,7 +768,7 @@ class Database_Importer {
 		$total = $state['failed'] + $state['oversized'];
 		if ( $total >= self::MAX_ERRORS ) {
 			throw new \RuntimeException(
-				esc_html( sprintf( 'The restore was stopped after %d database errors — the backup and this server do not agree enough for the restore to be trusted.', $total ) )
+				sprintf( 'The restore was stopped after %d database errors — the backup and this server do not agree enough for the restore to be trusted.', $total )
 			);
 		}
 	}

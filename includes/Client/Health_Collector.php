@@ -23,6 +23,8 @@ class Health_Collector {
 	 * @return array Serializable health snapshot.
 	 */
 	public function collect() {
+		global $wpdb;
+
 		return array(
 			'generated_at' => time(),
 			'site'         => array(
@@ -37,6 +39,15 @@ class Health_Collector {
 				// second signed call per site just to learn which sites can
 				// accept a feature that only newer builds understand.
 				'agent_version' => BULW_VERSION,
+				// The prefix this install actually reads its tables under. It is
+				// here so the hub can compare it against the prefix recorded in
+				// a backup's manifest *before* offering a restore, rather than
+				// after twenty minutes of downloading and decrypting — the same
+				// "gate before the call" the agent-version gates exist for. Not
+				// a secret: it is derivable from any page a logged-in editor can
+				// reach, and the hub already stores the same string for every
+				// backup this site has ever taken.
+				'table_prefix'  => (string) $wpdb->prefix,
 			),
 			'updates'      => $this->updates(),
 			// Whether an update that already changed this site's files never

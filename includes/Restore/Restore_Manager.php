@@ -21,9 +21,16 @@
  * also deletes what the backup does not contain. See `File_Restorer`, including
  * why its normalisation falls the opposite way from `normalize_scope()`.
  *
- * The scope and mode actually performed are reported back in `report.scope` and
- * `report.files.mode`, so the hub records what happened rather than what it
- * asked for.
+ * **Table prefix.** A backup whose tables are not named the way this install
+ * reads them is either refused (`keep`, the behaviour of every release before
+ * 1.25.0) or renamed on the way in (`adopt`), which is what makes a backup
+ * restorable onto a staging twin or a rebuilt site at all. See `Prefix_Remap`,
+ * including why the old refusal's advice — edit `wp-config.php` — took the site
+ * down along with the agent that was meant to perform the restore.
+ *
+ * The scope, mode and prefix decision actually performed are reported back in
+ * `report.scope`, `report.files.mode` and `report.prefix`, so the hub records
+ * what happened rather than what it asked for.
  *
  * **A restore is a resumable job, not a function call.** `@set_time_limit( 0 )`
  * does not survive php-fpm's `request_terminate_timeout`, and wp-cron is itself a
@@ -41,6 +48,13 @@
  * untouched and the site is consistent. The file phase is the exception — a paused
  * file restore genuinely has a half-written tree — and it is accepted because the
  * alternative is a restore that cannot finish at all.
+ *
+ * **A failure message here is data, not output.** A restore runs under wp-cron with
+ * nobody watching: the message a `RuntimeException` carries is reported to the hub as
+ * a JSON string and escaped by whatever finally renders it. Escaping it at the throw
+ * as well is what put `This backup&#039;s tables are named &quot;wp_...&quot;` in front
+ * of an agency, so the `phpcs:ignore`s below are deliberate — `Database_Importer`
+ * disables the same sniff for its whole file.
  *
  * @package JGMaintenance
  */
@@ -70,6 +84,20 @@ class Restore_Manager {
 
 	/** Restore only the database, leaving every file on disk untouched. */
 	const SCOPE_DATABASE = 'database';
+
+	/**
+	 * The three files a run builds inside its working directory, in the order
+	 * it builds them: the downloaded ciphertext, the archive it decrypts to,
+	 * and the dump extracted out of that.
+	 *
+	 * Named constants because `Restore_Status` reads two of them as well — the
+	 * download and decrypt phases block inside a single tick and save no cursor
+	 * while they run, so the size of the file being written is the only honest
+	 * progress figure either of them has, and a poller reads it directly.
+	 */
+	const WORK_BLOB    = 'backup.enc';
+	const WORK_ARCHIVE = 'archive.zip';
+	const WORK_SQL     = 'database.sql';
 
 	/**
 	 * Headroom required over the measured need before a phase that writes to
@@ -106,6 +134,19 @@ class Restore_Manager {
 	}
 
 	/**
+	 * Coerce a prefix mode to one this build understands.
+	 *
+	 * @see Prefix_Remap::normalize_mode() for why an unrecognised value is the
+	 *      refusal rather than the rename.
+	 *
+	 * @param string $mode Requested mode.
+	 * @return string
+	 */
+	public static function normalize_prefix_mode( $mode ) {
+		return Prefix_Remap::normalize_mode( $mode );
+	}
+
+	/**
 	 * Schedule a background restore. Called from the REST trigger so the
 	 * request can return immediately.
 	 *
@@ -118,8 +159,9 @@ class Restore_Manager {
 	 * @param string $files_mode        'merge' or 'replace'.
 	 * @param string $ciphertext_sha256 Digest the hub recorded for the blob, or ''.
 	 * @param int    $size_bytes        Size the hub recorded for the blob, or 0.
+	 * @param string $prefix_mode       'keep' (refuse a prefix mismatch) or 'adopt'.
 	 */
-	public static function schedule( $download_url, $token, $result_url, $restore_id, $rewrite_urls = true, $scope = self::SCOPE_FULL, $files_mode = File_Restorer::MODE_MERGE, $ciphertext_sha256 = '', $size_bytes = 0 ) {
+	public static function schedule( $download_url, $token, $result_url, $restore_id, $rewrite_urls = true, $scope = self::SCOPE_FULL, $files_mode = File_Restorer::MODE_MERGE, $ciphertext_sha256 = '', $size_bytes = 0, $prefix_mode = Prefix_Remap::MODE_KEEP ) {
 		wp_schedule_single_event(
 			time(),
 			self::CRON_HOOK,
@@ -133,6 +175,7 @@ class Restore_Manager {
 				self::normalize_files_mode( $files_mode ),
 				(string) $ciphertext_sha256,
 				(int) $size_bytes,
+				self::normalize_prefix_mode( $prefix_mode ),
 			)
 		);
 		// Nudge wp-cron so it runs promptly rather than on next visitor traffic.
@@ -160,8 +203,9 @@ class Restore_Manager {
 	 * @param string $files_mode        'merge' or 'replace'.
 	 * @param string $ciphertext_sha256 Digest the hub recorded for the blob, or ''.
 	 * @param int    $size_bytes        Size the hub recorded for the blob, or 0.
+	 * @param string $prefix_mode       'keep' (refuse a prefix mismatch) or 'adopt'.
 	 */
-	public static function run( $download_url, $token, $result_url, $restore_id = 0, $rewrite_urls = true, $scope = self::SCOPE_FULL, $files_mode = File_Restorer::MODE_MERGE, $ciphertext_sha256 = '', $size_bytes = 0 ) {
+	public static function run( $download_url, $token, $result_url, $restore_id = 0, $rewrite_urls = true, $scope = self::SCOPE_FULL, $files_mode = File_Restorer::MODE_MERGE, $ciphertext_sha256 = '', $size_bytes = 0, $prefix_mode = Prefix_Remap::MODE_KEEP ) {
 		$job = array(
 			'download_url'      => (string) $download_url,
 			'download_token'    => (string) $token,
@@ -172,6 +216,7 @@ class Restore_Manager {
 			'files_mode'        => self::normalize_files_mode( $files_mode ),
 			'ciphertext_sha256' => (string) $ciphertext_sha256,
 			'size_bytes'        => (int) $size_bytes,
+			'prefix_mode'       => self::normalize_prefix_mode( $prefix_mode ),
 		);
 
 		if ( ! Restore_Status::try_start( $job ) ) {
@@ -198,7 +243,7 @@ class Restore_Manager {
 		}
 
 		Restore_Status::log( sprintf( 'Restore started (%s UTC, plugin %s, PHP %s).', gmdate( 'Y-m-d H:i:s' ), defined( 'BULW_VERSION' ) ? BULW_VERSION : '?', PHP_VERSION ) );
-		Restore_Status::log( sprintf( 'Scope %s, files %s, URL rewrite %s.', $job['scope'], $job['files_mode'], $job['rewrite_urls'] ? 'on' : 'off' ) );
+		Restore_Status::log( sprintf( 'Scope %s, files %s, URL rewrite %s, table prefix %s.', $job['scope'], $job['files_mode'], $job['rewrite_urls'] ? 'on' : 'off', $job['prefix_mode'] ) );
 
 		self::execute();
 	}
@@ -276,9 +321,9 @@ class Restore_Manager {
 	 */
 	private static function phases( array $status, array $job, &$maint ) {
 		$work   = self::work_dir( $status );
-		$enc    = $work . '/backup.enc';
-		$zip    = $work . '/archive.zip';
-		$sql    = $work . '/database.sql';
+		$enc    = $work . '/' . self::WORK_BLOB;
+		$zip    = $work . '/' . self::WORK_ARCHIVE;
+		$sql    = $work . '/' . self::WORK_SQL;
 		$report = isset( $status['report'] ) && is_array( $status['report'] ) ? $status['report'] : array();
 		$cursor = isset( $status['cursor'] ) && is_array( $status['cursor'] ) ? $status['cursor'] : array();
 		$step   = isset( $status['step'] ) ? (string) $status['step'] : Restore_Status::STEP_STARTING;
@@ -296,27 +341,39 @@ class Restore_Manager {
 
 		// ---- Pre-flight -----------------------------------------------------
 		if ( self::before( $step, Restore_Status::STEP_DOWNLOAD ) ) {
-			Restore_Status::update( array( 'step' => Restore_Status::STEP_CHECKING ) );
+			Restore_Status::begin_step( Restore_Status::STEP_CHECKING );
 			$report = array_merge( $report, self::preflight( $job ) );
 			Restore_Status::update( array( 'report' => $report ) );
+			Restore_Status::finish_step( Restore_Status::STEP_CHECKING );
 			$step = Restore_Status::STEP_DOWNLOAD;
 		}
 
 		// ---- Download -------------------------------------------------------
 		if ( self::before( $step, Restore_Status::STEP_DECRYPT ) ) {
+			// The size the hub recorded for the blob, which is what makes the
+			// download the one step of a restore with an honest percentage from
+			// its first second. 0 when this hub sent none — "no opinion", and
+			// the hub renders bytes-so-far with no bar rather than a bar at 0%.
+			Restore_Status::begin_step(
+				Restore_Status::STEP_DOWNLOAD,
+				array(
+					'unit'  => 'bytes',
+					'total' => isset( $job['size_bytes'] ) ? (int) $job['size_bytes'] : 0,
+				)
+			);
 			Restore_Status::save_cursor( Restore_Status::STEP_DOWNLOAD, array() );
 			if ( ! is_file( $enc ) || ! filesize( $enc ) ) {
 				Restore_Status::log( 'Downloading the encrypted backup from the hub.' );
 				$error = null;
 				if ( ! Downloader::download( $job['download_url'], $job['download_token'], $enc, $error ) ) {
-					throw new \RuntimeException( esc_html( $error ? $error : 'Could not download the backup from the hub.' ) );
+					throw new \RuntimeException( $error ? $error : 'Could not download the backup from the hub.' ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- reported to the hub, not rendered here; see the file docblock.
 				}
 			}
 
 			$verify_error = null;
 			$verified     = Downloader::verify( $enc, isset( $job['ciphertext_sha256'] ) ? $job['ciphertext_sha256'] : '', $verify_error );
 			if ( false === $verified ) {
-				throw new \RuntimeException( esc_html( (string) $verify_error ) );
+				throw new \RuntimeException( (string) $verify_error ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- reported to the hub, not rendered here; see the file docblock.
 			}
 			// null means the hub told us no digest — "no opinion", not "failed".
 			$report['blob_verified'] = ( true === $verified );
@@ -325,11 +382,23 @@ class Restore_Manager {
 					? 'Downloaded backup verified against the digest the hub recorded.'
 					: 'This hub did not send a digest for the backup, so its contents could not be checked before use.'
 			);
+			$downloaded = (int) @filesize( $enc ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+			Restore_Status::finish_step(
+				Restore_Status::STEP_DOWNLOAD,
+				array(
+					'done'  => $downloaded,
+					// Measured, now that the file is here: a hub that declared
+					// no size still ends this step with a real total rather than
+					// a permanent "we cannot tell".
+					'total' => $downloaded,
+				)
+			);
 			$step = Restore_Status::STEP_DECRYPT;
 		}
 
 		// ---- Decrypt --------------------------------------------------------
 		if ( self::before( $step, Restore_Status::STEP_DATABASE ) ) {
+			Restore_Status::begin_step( Restore_Status::STEP_DECRYPT, array( 'unit' => 'bytes' ) );
 			Restore_Status::save_cursor( Restore_Status::STEP_DECRYPT, array() );
 			if ( ! is_file( $zip ) || ! filesize( $zip ) ) {
 				self::require_space( dirname( $zip ), (int) @filesize( $enc ), 'decrypt the backup' ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
@@ -338,7 +407,13 @@ class Restore_Manager {
 			}
 
 			$manifest = self::manifest_from_zip( $zip );
-			self::check_prefix( $manifest );
+
+			// Decided here because this is the first moment the manifest exists,
+			// and before the first DROP for the same reason every other
+			// pre-flight is: a refusal has to cost nothing. Stored in the report
+			// so a later tick, which skips this block entirely, reads back the
+			// same decision rather than making a second one.
+			$report['prefix'] = Prefix_Remap::plan( $manifest, isset( $job['prefix_mode'] ) ? $job['prefix_mode'] : Prefix_Remap::MODE_KEEP );
 
 			$report['old_url']      = isset( $manifest['home_url'] ) ? $manifest['home_url'] : '';
 			$report['new_url']      = untrailingslashit( home_url() );
@@ -351,6 +426,18 @@ class Restore_Manager {
 			);
 			Restore_Status::update( array( 'report' => $report ) );
 
+			$decrypted = (int) @filesize( $zip ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+			Restore_Status::finish_step(
+				Restore_Status::STEP_DECRYPT,
+				array(
+					'done'      => $decrypted,
+					'total'     => $decrypted,
+					// It was an estimate while it ran, against the ciphertext.
+					// The archive now exists, so its size is a measurement.
+					'estimated' => false,
+				)
+			);
+
 			// The blob is no longer needed, and it is the largest thing on disk.
 			if ( is_file( $enc ) ) {
 				@unlink( $enc ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.unlink_unlink
@@ -362,9 +449,22 @@ class Restore_Manager {
 
 		// ---- Database -------------------------------------------------------
 		if ( self::before( $step, Restore_Status::STEP_FILES ) ) {
+			Restore_Status::begin_step( Restore_Status::STEP_DATABASE, array( 'unit' => 'bytes' ) );
+
 			if ( ! is_file( $sql ) || ! filesize( $sql ) ) {
 				self::extract_member( $zip, 'database.sql', $sql );
 			}
+
+			// The importer's cursor counts bytes replayed out of the dump, so
+			// the dump's own size is the denominator — the one figure that makes
+			// the longest phase of a restore readable as a fraction rather than
+			// as a statement count nobody can scale. Recorded once the dump is
+			// on disk, which is the first moment it can be measured.
+			Restore_Status::save_cursor(
+				Restore_Status::STEP_DATABASE,
+				$cursor,
+				array( 'total' => (int) @filesize( $sql ) ) // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+			);
 
 			global $wpdb;
 			$maint = self::maintenance_mode( true );
@@ -374,11 +474,14 @@ class Restore_Manager {
 				array(
 					'atomic'        => ! empty( $report['atomic_possible'] ),
 					'options_table' => $wpdb->options,
+					// Empty unless the backup's prefix is not this site's and
+					// the hub asked for the rename; see Prefix_Remap.
+					'prefix'        => isset( $report['prefix'] ) && is_array( $report['prefix'] ) ? $report['prefix'] : array(),
 					'cursor'        => $cursor,
 					'should_pause'  => $pause,
 					'log'           => $log,
-					'on_progress'   => static function ( $c ) {
-						Restore_Status::save_cursor( Restore_Status::STEP_DATABASE, $c );
+					'on_progress'   => static function ( $c, $stats ) {
+						Restore_Status::save_cursor( Restore_Status::STEP_DATABASE, $c, self::db_progress( $stats ) );
 					},
 				)
 			);
@@ -387,9 +490,21 @@ class Restore_Manager {
 			Restore_Status::update( array( 'report' => $report ) );
 
 			if ( empty( $result['done'] ) ) {
-				Restore_Status::save_cursor( Restore_Status::STEP_DATABASE, $result['cursor'] );
+				Restore_Status::save_cursor( Restore_Status::STEP_DATABASE, $result['cursor'], self::db_progress( $result ) );
 				return true;
 			}
+
+			// Still inside maintenance mode, and deliberately: between the import
+			// finishing and this running, every user on the site has no role at
+			// all, because their capabilities are stored under a key built from
+			// the old prefix. That window must not be one anybody can see.
+			if ( ! empty( $report['prefix']['remap'] ) ) {
+				$report['prefix']['tables'] = isset( $result['remapped'] ) ? (int) $result['remapped'] : 0;
+				$report['prefix']           = Prefix_Remap::repair_keys( $report['prefix'], $log );
+				Restore_Status::update( array( 'report' => $report ) );
+			}
+
+			Restore_Status::finish_step( Restore_Status::STEP_DATABASE, self::db_progress( $result ) );
 
 			self::maintenance_mode( false );
 			$maint = false;
@@ -406,6 +521,7 @@ class Restore_Manager {
 		// ---- Files ----------------------------------------------------------
 		if ( self::before( $step, Restore_Status::STEP_URLS ) ) {
 			if ( $do_files ) {
+				Restore_Status::begin_step( Restore_Status::STEP_FILES, array( 'unit' => 'files' ) );
 				if ( empty( $cursor ) ) {
 					self::require_space( ABSPATH, self::uncompressed_bytes( $zip ), 'write the restored files' );
 				}
@@ -418,8 +534,8 @@ class Restore_Manager {
 						'cursor'       => $cursor,
 						'should_pause' => $pause,
 						'log'          => $log,
-						'on_progress'  => static function ( $c ) {
-							Restore_Status::save_cursor( Restore_Status::STEP_FILES, $c );
+						'on_progress'  => static function ( $c, $stats ) {
+							Restore_Status::save_cursor( Restore_Status::STEP_FILES, $c, self::files_progress( $stats ) );
 						},
 					)
 				);
@@ -428,9 +544,11 @@ class Restore_Manager {
 				Restore_Status::update( array( 'report' => $report ) );
 
 				if ( empty( $result['done'] ) ) {
-					Restore_Status::save_cursor( Restore_Status::STEP_FILES, $result['cursor'] );
+					Restore_Status::save_cursor( Restore_Status::STEP_FILES, $result['cursor'], self::files_progress( $result ) );
 					return true;
 				}
+
+				Restore_Status::finish_step( Restore_Status::STEP_FILES, self::files_progress( $result ) );
 			} else {
 				// Database-only. `written` (not `restored`) is the key the hub
 				// reads and the one `Restore.report` has always documented.
@@ -444,6 +562,7 @@ class Restore_Manager {
 					'scope'           => self::SCOPE_DATABASE,
 				);
 				Restore_Status::log( 'Database-only restore: every file on disk was left exactly as it was.' );
+				Restore_Status::skip_step( Restore_Status::STEP_FILES, Restore_Status::SKIP_DATABASE_ONLY );
 			}
 
 			$step   = Restore_Status::STEP_URLS;
@@ -456,6 +575,7 @@ class Restore_Manager {
 			$pairs = ! empty( $job['rewrite_urls'] ) ? self::rewrite_pairs( self::manifest_from_zip( $zip ) ) : array();
 
 			if ( $pairs ) {
+				Restore_Status::begin_step( Restore_Status::STEP_URLS, array( 'unit' => 'tables' ) );
 				if ( empty( $cursor ) ) {
 					Restore_Status::log( sprintf( 'Rewriting %d address pair(s) across the database.', count( $pairs ) ) );
 					foreach ( $pairs as $pair ) {
@@ -469,8 +589,8 @@ class Restore_Manager {
 						'cursor'       => $cursor,
 						'should_pause' => $pause,
 						'log'          => $log,
-						'on_progress'  => static function ( $c ) {
-							Restore_Status::save_cursor( Restore_Status::STEP_URLS, $c );
+						'on_progress'  => static function ( $c, $stats ) {
+							Restore_Status::save_cursor( Restore_Status::STEP_URLS, $c, self::urls_progress( $stats ) );
 						},
 					)
 				);
@@ -484,15 +604,25 @@ class Restore_Manager {
 				Restore_Status::update( array( 'report' => $report ) );
 
 				if ( empty( $result['done'] ) ) {
-					Restore_Status::save_cursor( Restore_Status::STEP_URLS, $result['cursor'] );
+					Restore_Status::save_cursor( Restore_Status::STEP_URLS, $result['cursor'], self::urls_progress( $result ) );
 					return true;
 				}
+
+				Restore_Status::finish_step( Restore_Status::STEP_URLS, self::urls_progress( $result ) );
 			} else {
 				$report['urls'] = array(
 					'tables'       => 0,
 					'cells'        => 0,
 					'cells_failed' => 0,
 					'pairs'        => 0,
+				);
+				// Two different facts, and an agency reading the timeline is
+				// owed the difference: the rewrite was turned off, or it was
+				// asked for and the backup's recorded address already matches
+				// this site's, so there was nothing to replace.
+				Restore_Status::skip_step(
+					Restore_Status::STEP_URLS,
+					empty( $job['rewrite_urls'] ) ? Restore_Status::SKIP_NOT_REQUESTED : Restore_Status::SKIP_NO_ADDRESSES
 				);
 			}
 
@@ -502,7 +632,7 @@ class Restore_Manager {
 		}
 
 		// ---- Finish ---------------------------------------------------------
-		Restore_Status::update( array( 'step' => Restore_Status::STEP_FINISHING ) );
+		Restore_Status::begin_step( Restore_Status::STEP_FINISHING );
 
 		$report['post']        = Post_Restore::run(
 			array(
@@ -534,6 +664,11 @@ class Restore_Manager {
 				'scope'      => $scope,
 				'files_mode' => $do_files ? $files_mode : 'none',
 				'db_failed'  => $failed,
+				// Only when it happened: a row saying "prefix: keep" on every
+				// ordinary restore is noise in a log read after an incident.
+				'prefix'     => ! empty( $report['prefix']['remap'] )
+					? $report['prefix']['from'] . ' → ' . $report['prefix']['to']
+					: '',
 			)
 		);
 		Restore_Status::finish( $report );
@@ -550,6 +685,68 @@ class Restore_Manager {
 
 		self::cleanup_work_dir();
 		return false;
+	}
+
+	/**
+	 * The importer's figures as a progress entry.
+	 *
+	 * Takes either the per-tick `stats()` or the final report — both carry the
+	 * same four keys, which is what makes one reader enough.
+	 *
+	 * @param array $stats Importer stats or report.
+	 * @return array
+	 */
+	private static function db_progress( array $stats ) {
+		return array(
+			'done'   => isset( $stats['offset'] ) ? (int) $stats['offset'] : 0,
+			'detail' => array(
+				'statements' => isset( $stats['statements'] ) ? (int) $stats['statements'] : 0,
+				'tables'     => isset( $stats['tables'] ) ? (int) $stats['tables'] : 0,
+				'failed'     => isset( $stats['failed'] ) ? (int) $stats['failed'] : 0,
+			),
+		);
+	}
+
+	/**
+	 * The file restorer's figures as a progress entry.
+	 *
+	 * `total` is the archive's entry count, which the delete pass reports as 0
+	 * because it is walking the live tree instead — `Restore_Status` keeps the
+	 * total it already has rather than letting it fall back to unknown.
+	 *
+	 * @param array $stats File restorer stats or report.
+	 * @return array
+	 */
+	private static function files_progress( array $stats ) {
+		return array(
+			'done'   => isset( $stats['index'] ) ? (int) $stats['index'] : 0,
+			'total'  => isset( $stats['total'] ) ? (int) $stats['total'] : 0,
+			'detail' => array(
+				'written' => isset( $stats['written'] ) ? (int) $stats['written'] : 0,
+				'deleted' => isset( $stats['deleted'] ) ? (int) $stats['deleted'] : 0,
+			),
+		);
+	}
+
+	/**
+	 * The address rewriter's figures as a progress entry.
+	 *
+	 * Counted in tables, not rows: the rewriter walks every table in the
+	 * database and only it knows how many rows each holds, so tables is the
+	 * only denominator that exists before the walk starts.
+	 *
+	 * @param array $stats Rewriter stats or report.
+	 * @return array
+	 */
+	private static function urls_progress( array $stats ) {
+		return array(
+			'done'   => isset( $stats['tables'] ) ? (int) $stats['tables'] : 0,
+			'total'  => isset( $stats['of'] ) ? (int) $stats['of'] : 0,
+			'detail' => array(
+				'cells'        => isset( $stats['cells'] ) ? (int) $stats['cells'] : 0,
+				'cells_failed' => isset( $stats['cells_failed'] ) ? (int) $stats['cells_failed'] : 0,
+			),
+		);
 	}
 
 	/**
@@ -578,7 +775,7 @@ class Restore_Manager {
 		$caps    = Db_Capabilities::probe();
 		$refusal = Db_Capabilities::refusal( $caps );
 		if ( '' !== $refusal ) {
-			throw new \RuntimeException( esc_html( $refusal ) );
+			throw new \RuntimeException( $refusal ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- reported to the hub, not rendered here; see the file docblock.
 		}
 
 		Restore_Status::log(
@@ -595,38 +792,6 @@ class Restore_Manager {
 
 		return array(
 			'atomic_possible' => ! empty( $caps['rename'] ),
-		);
-	}
-
-	/**
-	 * Refuse when the backup's table prefix is not this install's.
-	 *
-	 * The dump carries literal table names, so importing it under a different
-	 * prefix creates a complete second copy of the database that nothing reads,
-	 * while `wp-config.php` goes on pointing at the untouched original — a restore
-	 * that changes nothing a visitor can see and reports success. A mismatch on a
-	 * same-site restore means somebody edited `wp-config.php` since the backup,
-	 * which is a decision a restore must not silently reverse.
-	 *
-	 * @param array $manifest Backup manifest.
-	 * @throws \RuntimeException When the prefixes differ.
-	 */
-	private static function check_prefix( array $manifest ) {
-		global $wpdb;
-
-		$backup_prefix = isset( $manifest['table_prefix'] ) ? (string) $manifest['table_prefix'] : '';
-		if ( '' === $backup_prefix || $backup_prefix === $wpdb->prefix ) {
-			return;
-		}
-
-		throw new \RuntimeException(
-			esc_html(
-				sprintf(
-					'This backup\'s tables are named "%1$s…" but the site now uses "%2$s…". Restoring it would build a second copy of the database that WordPress does not read, so nothing was changed. Set $table_prefix in wp-config.php back to "%1$s" and try again.',
-					$backup_prefix,
-					$wpdb->prefix
-				)
-			)
 		);
 	}
 
@@ -766,16 +931,13 @@ class Restore_Manager {
 			return;
 		}
 
-		throw new \RuntimeException(
-			esc_html(
-				sprintf(
-					'Not enough disk space to %1$s: %2$s free, about %3$s needed. Nothing was changed.',
-					$what,
-					size_format( (int) $free ),
-					size_format( $required )
-				)
-			)
+		$message = sprintf(
+			'Not enough disk space to %1$s: %2$s free, about %3$s needed. Nothing was changed.',
+			$what,
+			size_format( (int) $free ),
+			size_format( $required )
 		);
+		throw new \RuntimeException( $message ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- reported to the hub, not rendered here; see the file docblock.
 	}
 
 	/**
@@ -875,7 +1037,7 @@ class Restore_Manager {
 		$stream = $zip->getStream( $member );
 		if ( ! $stream ) {
 			$zip->close();
-			throw new \RuntimeException( esc_html( "Backup is missing $member." ) );
+			throw new \RuntimeException( "Backup is missing $member." ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- reported to the hub, not rendered here; see the file docblock.
 		}
 		$out = fopen( $dest, 'wb' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen
 		stream_copy_to_stream( $stream, $out );

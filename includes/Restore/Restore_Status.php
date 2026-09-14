@@ -99,6 +99,45 @@ class Restore_Status {
 	const TERMINAL_STEPS = array( self::STEP_DONE, self::STEP_FAILED );
 
 	/**
+	 * The working steps, in the order a run walks them. `starting` is not in it
+	 * — that is the state before the first step, not a step — and neither are
+	 * the terminal two.
+	 *
+	 * This is the list the hub draws: every step of a restore is shown from the
+	 * first tick, including the ones that will be skipped, because an agency
+	 * watching a restore needs to know what is *going* to happen as much as what
+	 * already has. Keep it in the same order as `Restore_Manager::before()`'s
+	 * rank map — the two describe one sequence and a disagreement between them
+	 * would show as a step that never finishes.
+	 */
+	const STEP_ORDER = array(
+		self::STEP_CHECKING,
+		self::STEP_DOWNLOAD,
+		self::STEP_DECRYPT,
+		self::STEP_DATABASE,
+		self::STEP_FILES,
+		self::STEP_URLS,
+		self::STEP_FINISHING,
+	);
+
+	/**
+	 * Why a step will not run. Machine-readable on purpose: the hub renders the
+	 * sentence, in the *agency's* language, which is not this site's.
+	 *
+	 * - `database_only`  — a database-scoped restore never touches a file.
+	 * - `not_requested`  — the agency turned the address rewrite off.
+	 * - `no_addresses`   — the rewrite was asked for and the backup's recorded
+	 *                      address already matches this site's, so there is
+	 *                      nothing to replace.
+	 *
+	 * A step skipped for a reason the hub has never heard of still renders as
+	 * skipped; only the sentence goes generic.
+	 */
+	const SKIP_DATABASE_ONLY = 'database_only';
+	const SKIP_NOT_REQUESTED = 'not_requested';
+	const SKIP_NO_ADDRESSES  = 'no_addresses';
+
+	/**
 	 * Log lines for the current tick, plus whatever earlier ticks recorded.
 	 *
 	 * @var array
@@ -134,7 +173,7 @@ class Restore_Status {
 	 * — the two are mutually exclusive.
 	 *
 	 * @param array $job Job description: download_url, download_token, result_url,
-	 *                   restore_id, rewrite_urls, scope, files_mode,
+	 *                   restore_id, rewrite_urls, scope, files_mode, prefix_mode,
 	 *                   ciphertext_sha256, size_bytes.
 	 * @return bool True if the lock was acquired.
 	 */
@@ -151,6 +190,20 @@ class Restore_Status {
 			'job'         => $job,
 			'work_dir'    => '',
 			'cursor'      => array(),
+			// Per-step figures, keyed by step: when it began and ended, how far
+			// through it got, and the counters that step measures itself in.
+			// Seeded with whatever this job already rules out, so the hub can
+			// draw a database-only restore's file step as *skipped* from the
+			// first tick rather than as a step that is about to happen. The
+			// alternative — showing it pending and silently never running it —
+			// is the same failure as rendering "we could not look" as "nothing
+			// found", one step down.
+			'progress'    => self::planned_skips( $job ),
+			// Which step a failed run was on when it failed. Recorded because
+			// `step` itself becomes `failed`, and "the restore failed" is a much
+			// less useful thing to tell an agency than "the restore failed while
+			// writing files back".
+			'failed_step' => '',
 			'report'      => array(),
 			'error'       => '',
 			'log'         => array(),
@@ -211,9 +264,30 @@ class Restore_Status {
 	 * @param array $fields Fields to overwrite.
 	 */
 	public static function update( array $fields ) {
+		self::write( $fields );
+	}
+
+	/**
+	 * The one writer. Merges fields into the stored status and, when a step is
+	 * named, merges `$progress` into that step's entry in the same pass — one
+	 * option write rather than two, since a progress tick already happens every
+	 * few hundred statements on a large import.
+	 *
+	 * No-op once a terminal step has been reached, for `update()`'s reason: a
+	 * killed tick's late write must not resurrect a run something else resolved.
+	 *
+	 * @param array  $fields   Fields to overwrite on the status.
+	 * @param string $step     Step the progress belongs to, or '' for none.
+	 * @param array  $progress Progress fields to merge into that step's entry.
+	 */
+	private static function write( array $fields, $step = '', array $progress = array() ) {
 		$status = self::get();
 		if ( null === $status || in_array( $status['step'], self::TERMINAL_STEPS, true ) ) {
 			return;
+		}
+
+		if ( '' !== $step ) {
+			$fields['progress'] = self::merged_progress( $status, $step, $progress );
 		}
 
 		$status                = array_merge( $status, $fields );
@@ -224,19 +298,159 @@ class Restore_Status {
 	}
 
 	/**
+	 * A step's progress entry, merged with what it already holds.
+	 *
+	 * @param array  $status Stored status.
+	 * @param string $step   Step the entry belongs to.
+	 * @param array  $fields Fields to merge in.
+	 * @return array The whole progress map, with that entry updated.
+	 */
+	private static function merged_progress( array $status, $step, array $fields ) {
+		$progress = isset( $status['progress'] ) && is_array( $status['progress'] ) ? $status['progress'] : array();
+		$entry    = isset( $progress[ $step ] ) && is_array( $progress[ $step ] ) ? $progress[ $step ] : self::blank_entry();
+
+		foreach ( $fields as $key => $value ) {
+			// A phase that reports no total must never erase one already
+			// recorded. `File_Restorer`'s delete pass reports an entry count of
+			// 0 — it is walking the live tree, not the archive — and a bar that
+			// dropped back to "we cannot tell" half way through a step would
+			// read as the step going backwards.
+			if ( 'total' === $key && ! (int) $value && (int) $entry['total'] ) {
+				continue;
+			}
+			$entry[ $key ] = $value;
+		}
+
+		$progress[ $step ] = $entry;
+		return $progress;
+	}
+
+	/**
+	 * A step's progress entry before anything has measured it.
+	 *
+	 * `total` of 0 means *not knowable*, never "nothing to do" — the hub shows
+	 * such a step's figure without a percentage rather than drawing an empty
+	 * bar, since a restore that cannot say how far through it is and one that
+	 * has not started must not look the same.
+	 *
+	 * @return array
+	 */
+	private static function blank_entry() {
+		return array(
+			'started_at'  => time(),
+			'finished_at' => 0,
+			'done'        => 0,
+			'total'       => 0,
+			'unit'        => '',
+			// Whether `total` is a close approximation rather than a measured
+			// fact. Only the decrypt step sets it: the plaintext size is not
+			// knowable until the archive exists, and the ciphertext it comes
+			// from is within a fraction of a percent of it.
+			'estimated'   => false,
+			'skipped'     => '',
+			'detail'      => array(),
+		);
+	}
+
+	/**
+	 * The steps this job already rules out, as progress entries marked skipped.
+	 *
+	 * Written at `try_start()` so a database-only restore's file step reads as
+	 * *skipped* from the first tick rather than as one that is about to happen.
+	 *
+	 * @param array $job Job description.
+	 * @return array
+	 */
+	private static function planned_skips( array $job ) {
+		$skipped = array();
+
+		if ( isset( $job['scope'] ) && Restore_Manager::SCOPE_DATABASE === $job['scope'] ) {
+			$skipped[ self::STEP_FILES ] = self::SKIP_DATABASE_ONLY;
+		}
+		if ( empty( $job['rewrite_urls'] ) ) {
+			$skipped[ self::STEP_URLS ] = self::SKIP_NOT_REQUESTED;
+		}
+
+		$progress = array();
+		foreach ( $skipped as $step => $reason ) {
+			$progress[ $step ] = array_merge(
+				self::blank_entry(),
+				array(
+					// Never began, so it has no start time to report; a step
+					// that was skipped took no time rather than all of it.
+					'started_at' => 0,
+					'skipped'    => $reason,
+				)
+			);
+		}
+		return $progress;
+	}
+
+	/**
+	 * Enter a step: record it as current and stamp its start time.
+	 *
+	 * Idempotent, which matters because a resumed tick re-enters whichever step
+	 * it stopped in — `started_at` survives the merge, so "how long has this
+	 * step been going" measures the whole step and not the current tick.
+	 *
+	 * @param string $step     Step being entered.
+	 * @param array  $progress Anything already known about its size.
+	 */
+	public static function begin_step( $step, array $progress = array() ) {
+		self::write( array( 'step' => $step ), $step, $progress );
+		self::arm_watchdog();
+	}
+
+	/**
+	 * Mark a step finished, with its final figures.
+	 *
+	 * @param string $step     Step that completed.
+	 * @param array  $progress Final figures for it.
+	 */
+	public static function finish_step( $step, array $progress = array() ) {
+		$progress['finished_at'] = time();
+		self::write( array(), $step, $progress );
+	}
+
+	/**
+	 * Mark a step as one this run will not perform, and why.
+	 *
+	 * @param string $step   Step being skipped.
+	 * @param string $reason One of the SKIP_* reasons.
+	 */
+	public static function skip_step( $step, $reason ) {
+		self::write(
+			array(),
+			$step,
+			array(
+				'skipped'     => (string) $reason,
+				'started_at'  => 0,
+				'finished_at' => time(),
+			)
+		);
+	}
+
+	/**
 	 * Record the cursor for the current step and touch `updated_at`, so the
 	 * next tick knows where to resume and the hub can tell a slow restore from
 	 * a dead one.
 	 *
-	 * @param string $step   Step the cursor belongs to.
-	 * @param array  $cursor Step-specific resumption state.
+	 * @param string $step     Step the cursor belongs to.
+	 * @param array  $cursor   Step-specific resumption state.
+	 * @param array  $progress The same moment expressed for a reader: how far
+	 *                         through this step, in whatever unit it counts in.
+	 *                         The cursor itself is never shown — it holds
+	 *                         temporary table names and the whole table list,
+	 *                         which is resumption state and not a progress bar.
 	 */
-	public static function save_cursor( $step, array $cursor ) {
-		self::update(
+	public static function save_cursor( $step, array $cursor, array $progress = array() ) {
+		self::write(
 			array(
 				'step'   => $step,
 				'cursor' => $cursor,
-			)
+			),
+			$step,
+			$progress
 		);
 		self::arm_watchdog();
 	}
@@ -275,12 +489,37 @@ class Restore_Status {
 	public static function finish( array $report ) {
 		self::update(
 			array(
-				'step'   => self::STEP_DONE,
-				'report' => $report,
-				'error'  => '',
+				'step'     => self::STEP_DONE,
+				'report'   => $report,
+				'error'    => '',
+				// Everything that got as far as being begun is finished, by
+				// definition of having reached this line. Stamping it here is
+				// what lets a finished restore's timeline still say how long
+				// each of its steps took.
+				'progress' => self::closed_progress(),
 			)
 		);
 		self::disarm_watchdog();
+	}
+
+	/**
+	 * The progress map with an end time on every step that has begun and not
+	 * already ended. Skipped steps are left exactly as they are.
+	 *
+	 * @return array
+	 */
+	private static function closed_progress() {
+		$status   = self::get();
+		$progress = ( null !== $status && isset( $status['progress'] ) && is_array( $status['progress'] ) )
+			? $status['progress']
+			: array();
+
+		foreach ( $progress as $step => $entry ) {
+			if ( is_array( $entry ) && empty( $entry['finished_at'] ) && empty( $entry['skipped'] ) ) {
+				$progress[ $step ]['finished_at'] = time();
+			}
+		}
+		return $progress;
 	}
 
 	/**
@@ -290,11 +529,18 @@ class Restore_Status {
 	 * @param array  $report Partial report, if there is one worth keeping.
 	 */
 	public static function fail( $error, array $report = array() ) {
+		// Read before the write, because the write is what destroys it: `step`
+		// becomes `failed`, and "the restore failed" is a far less useful thing
+		// to hand an agency than "it failed while writing the files back".
+		$status = self::get();
+		$where  = ( null !== $status && isset( $status['step'] ) ) ? (string) $status['step'] : '';
+
 		self::update(
 			array(
-				'step'   => self::STEP_FAILED,
-				'error'  => (string) $error,
-				'report' => $report,
+				'step'        => self::STEP_FAILED,
+				'failed_step' => in_array( $where, self::TERMINAL_STEPS, true ) ? '' : $where,
+				'error'       => (string) $error,
+				'report'      => $report,
 			)
 		);
 		self::disarm_watchdog();
@@ -371,16 +617,195 @@ class Restore_Status {
 			return null;
 		}
 
-		$job = isset( $status['job'] ) && is_array( $status['job'] ) ? $status['job'] : array();
-		unset( $status['job'], $status['work_dir'] );
+		$job   = isset( $status['job'] ) && is_array( $status['job'] ) ? $status['job'] : array();
+		$steps = self::steps_from( $status );
+
+		// `cursor` and `progress` go with them, for different reasons. The
+		// cursor is resumption state — temporary table names, the completed
+		// list, the kept error strings — which says nothing a reader wants and
+		// whose shape is free to change; `progress` is the same figures `steps`
+		// presents in order, and two spellings of one fact on the wire is how
+		// the two drift apart.
+		unset( $status['job'], $status['work_dir'], $status['cursor'], $status['progress'] );
 
 		// The *shape* of the job is useful to the hub (what was asked for);
 		// the credentials in it are not.
-		$status['scope']      = isset( $job['scope'] ) ? $job['scope'] : '';
-		$status['files_mode'] = isset( $job['files_mode'] ) ? $job['files_mode'] : '';
-		$status['log']        = self::stored_log( $status );
+		$status['scope']        = isset( $job['scope'] ) ? $job['scope'] : '';
+		$status['files_mode']   = isset( $job['files_mode'] ) ? $job['files_mode'] : '';
+		$status['prefix_mode']  = isset( $job['prefix_mode'] ) ? $job['prefix_mode'] : '';
+		$status['rewrite_urls'] = ! empty( $job['rewrite_urls'] );
+		$status['steps']        = $steps;
+		$status['log']          = self::stored_log( $status );
 
 		return $status;
+	}
+
+	/**
+	 * Every step of the run, in order, each with its state and its figures.
+	 *
+	 * This is what the hub draws. It lists the whole sequence from the first
+	 * tick — including the steps still to come and the ones that will never run
+	 * — because an agency watching a restore of a live site is asking "what is
+	 * left", and a list that grows a step at a time answers only "what has
+	 * happened". A step carries:
+	 *
+	 * - `step`        one of the STEP_* ids (the hub holds the wording).
+	 * - `state`       pending | running | done | skipped | failed.
+	 * - `skipped`     why, when it is skipped; '' otherwise.
+	 * - `started_at`  / `finished_at`, unix seconds, 0 when not applicable.
+	 * - `done`/`total`/`unit`  how far, in what. `total` 0 means *not knowable*.
+	 * - `estimated`   `total` is close but not measured.
+	 * - `detail`      the counters that step is really measured in.
+	 *
+	 * @param array $status A status array as returned by get().
+	 * @return array
+	 */
+	private static function steps_from( array $status ) {
+		$progress  = isset( $status['progress'] ) && is_array( $status['progress'] ) ? $status['progress'] : array();
+		$current   = isset( $status['step'] ) ? (string) $status['step'] : self::STEP_STARTING;
+		$failed_at = isset( $status['failed_step'] ) ? (string) $status['failed_step'] : '';
+		$failed    = self::STEP_FAILED === $current;
+		$live      = self::live_bytes( $status );
+
+		$rank = array_flip( self::STEP_ORDER );
+		$at   = isset( $rank[ $current ] ) ? $rank[ $current ] : -1;
+
+		$steps = array();
+		foreach ( self::STEP_ORDER as $i => $step ) {
+			$entry = isset( $progress[ $step ] ) && is_array( $progress[ $step ] )
+				? array_merge( self::blank_entry(), $progress[ $step ] )
+				: null;
+
+			// Download and decrypt each block inside a single tick and save no
+			// cursor while they do, so their only honest progress figure is the
+			// size of the file they are writing, read as the hub asks. Applied
+			// only while the step is open — the blob is deleted once it has been
+			// decrypted, and a finished step must not report its bytes going
+			// back to zero.
+			if ( null !== $entry && ! $entry['finished_at'] && isset( $live[ $step ] ) ) {
+				$entry = array_merge( $entry, $live[ $step ] );
+			}
+
+			if ( null !== $entry && '' !== $entry['skipped'] ) {
+				$state = 'skipped';
+			} elseif ( $failed && $step === $failed_at ) {
+				$state = 'failed';
+			} elseif ( null !== $entry && $entry['finished_at'] ) {
+				$state = 'done';
+			} elseif ( $step === $current ) {
+				$state = 'running';
+			} elseif ( $at >= 0 && $i < $at ) {
+				// Passed without leaving an entry. Nothing does that today, but
+				// a step that ran is not a step that is pending.
+				$state = 'done';
+			} else {
+				$state = 'pending';
+			}
+
+			$steps[] = array_merge(
+				array(
+					'step'  => $step,
+					'state' => $state,
+				),
+				null === $entry ? self::blank_entry_public() : self::entry_public( $entry )
+			);
+		}
+
+		return $steps;
+	}
+
+	/**
+	 * A step nothing has measured yet, as it leaves the site.
+	 *
+	 * @return array
+	 */
+	private static function blank_entry_public() {
+		$entry               = self::blank_entry();
+		$entry['started_at'] = 0;
+		return self::entry_public( $entry );
+	}
+
+	/**
+	 * One progress entry, typed for the wire.
+	 *
+	 * @param array $entry Internal entry.
+	 * @return array
+	 */
+	private static function entry_public( array $entry ) {
+		return array(
+			'started_at'  => (int) $entry['started_at'],
+			'finished_at' => (int) $entry['finished_at'],
+			'done'        => (int) $entry['done'],
+			'total'       => (int) $entry['total'],
+			'unit'        => (string) $entry['unit'],
+			'estimated'   => (bool) $entry['estimated'],
+			'skipped'     => (string) $entry['skipped'],
+			'detail'      => is_array( $entry['detail'] ) ? $entry['detail'] : array(),
+		);
+	}
+
+	/**
+	 * Byte counts read off the working directory, for the steps that have no
+	 * cursor to report one.
+	 *
+	 * `Downloader::download()` is a single blocking `wp_remote_get()` streaming
+	 * to a file, and `Cipher::decrypt_file()` is a single pass over that file:
+	 * both can run for many minutes on a large site without the process doing
+	 * the work being in any position to write a progress figure down. What it
+	 * *is* doing is growing a file, and this request — a separate PHP process,
+	 * since WordPress holds no session lock — can simply look at it.
+	 *
+	 * @param array $status Stored status.
+	 * @return array Keyed by step.
+	 */
+	private static function live_bytes( array $status ) {
+		$work = isset( $status['work_dir'] ) ? (string) $status['work_dir'] : '';
+		if ( '' === $work || ! is_dir( $work ) ) {
+			return array();
+		}
+
+		$job      = isset( $status['job'] ) && is_array( $status['job'] ) ? $status['job'] : array();
+		$declared = isset( $job['size_bytes'] ) ? (int) $job['size_bytes'] : 0;
+		$blob     = self::file_size( $work . '/' . Restore_Manager::WORK_BLOB );
+		$archive  = self::file_size( $work . '/' . Restore_Manager::WORK_ARCHIVE );
+
+		return array(
+			self::STEP_DOWNLOAD => array(
+				'done'  => $blob,
+				// What the hub said it stored. 0 when this hub sent no size,
+				// which is "no opinion" and not "an empty file" — the same
+				// asymmetry as the digest it travels beside.
+				'total' => $declared,
+				'unit'  => 'bytes',
+			),
+			// The plaintext size cannot be known before the archive exists, and
+			// the ciphertext it is being read from is within a fraction of a
+			// percent of it (secretstream adds one tag per 64 KB chunk).
+			// Reported as an estimate rather than withheld: a step with no
+			// figure at all is the one an operator assumes has hung.
+			self::STEP_DECRYPT  => array(
+				'done'      => $archive,
+				'total'     => $blob > 0 ? $blob : $declared,
+				'unit'      => 'bytes',
+				'estimated' => true,
+			),
+		);
+	}
+
+	/**
+	 * Size of a file right now, or 0.
+	 *
+	 * `clearstatcache()` first, and that is the whole reason this is a helper:
+	 * PHP caches `filesize()` per request, so a handler that asked twice would
+	 * be told the same number by its own cache while the file grew.
+	 *
+	 * @param string $path Absolute path.
+	 * @return int
+	 */
+	private static function file_size( $path ) {
+		clearstatcache( true, $path );
+		$size = @filesize( $path ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- a file that does not exist yet is the normal case here, not an error.
+		return is_int( $size ) && $size > 0 ? $size : 0;
 	}
 
 	/**

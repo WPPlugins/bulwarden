@@ -4,7 +4,7 @@ Tags: maintenance, security, backup, malware, monitoring
 Requires at least: 6.0
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.23.0
+Stable tag: 1.25.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -465,6 +465,42 @@ re-pair the site with your hub after updating, and re-enter the backup
 passphrase. Existing backups still need the old passphrase to decrypt.
 
 == Changelog ==
+
+= 1.25.0 =
+* New: **a backup can now be restored onto a site whose database tables are named
+  differently.** WordPress puts a short prefix in front of every one of its table
+  names, and it is rarely the same on two installs &mdash; so restoring a backup onto
+  a staging copy, or onto a site being rebuilt after a break-in, used to be refused
+  outright. Your provider can now ask for the tables to be renamed as they are
+  restored, which leaves the site reading its own names and needs no change to
+  wp-config.php at all. Everyone's role and personal settings are moved across with
+  them, so nobody loses their login.
+* Change: **the message shown when the names do not match no longer recommends
+  something harmful.** It used to suggest editing wp-config.php to match the backup.
+  On a site that is up, that stops WordPress finding its own database, takes the
+  site down, and stops this plugin running &mdash; which removes the only thing able to
+  perform the restore. The message now explains the two safe ways forward instead.
+
+= 1.24.1 =
+* Fix: **a restore that stopped explained itself in punctuation codes.** The messages
+  this site sends your provider when a restore cannot go ahead &mdash; the reason it
+  stopped, and the database errors behind it &mdash; were encoded for a web page here
+  before being sent, and then encoded a second time by the page that displayed them.
+  Every apostrophe and quotation mark in the one line meant to explain the failure
+  arrived as a run of digits and semicolons, including the table names in a database
+  error, which left the explanation unreadable exactly when it was needed. The
+  messages are now sent as written.
+
+= 1.24.0 =
+* New: **a restore can now be watched while it runs.** Putting a site back can
+  take an hour on a large one, and until now your provider's hub learned nothing
+  at all until it had finished &mdash; a spinner, and then an answer. This site now
+  reports every step of a restore as it goes: checking, downloading, decrypting,
+  the database, the files, the addresses, and the finish, each with how far
+  through it is and how long it has taken, alongside the run log as it is
+  written.
+* Change: a step that will not run says so from the start, and says why &mdash; a
+  database-only restore is not quietly "about to" restore your files.
 
 = 1.23.0 =
 * New: **the malware scan knows eighteen more kinds of backdoor.** They were

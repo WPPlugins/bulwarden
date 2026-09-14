@@ -89,7 +89,13 @@ final class Plugin {
 		// Like the scanner below, a restore works to a per-tick budget and picks
 		// itself back up on CRON_HOOK_RESUME — which is also the watchdog that
 		// recovers a tick the host killed outright.
-		add_action( Restore_Manager::CRON_HOOK, array( Restore_Manager::class, 'run' ), 10, 9 );
+		// The argument count must equal `Restore_Manager::run()`'s, and is the
+		// one place a new restore parameter is silently lost: `do_action_ref_array`
+		// slices the scheduled args to `accepted_args`, so a parameter added to
+		// `schedule()` and forgotten here arrives as its default on every run —
+		// no error, no log line, and a feature that simply never happens.
+		// Pinned by tests/standalone/restore_scope_test.php.
+		add_action( Restore_Manager::CRON_HOOK, array( Restore_Manager::class, 'run' ), 10, 10 );
 		add_action( Restore_Manager::CRON_HOOK_RESUME, array( Restore_Manager::class, 'resume' ) );
 
 		// Background malware scanner. Unlike backup/restore this hook can fire

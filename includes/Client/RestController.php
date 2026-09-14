@@ -11,6 +11,7 @@
  *   POST /backup    schedule a backup and upload it to the hub
  *   GET  /backup    the current (or last) backup's status/progress
  *   POST /restore   schedule restoring a hub-hosted backup onto this site
+ *   GET  /restore   the running (or last) restore, step by step, with its log
  *   POST /scan      schedule a malware scan and report the result to the hub
  *   GET  /scan      the last completed malware scan result
  *   POST /file      the current contents of one file the last scan flagged
@@ -25,6 +26,7 @@ namespace JGMaintenance\Client;
 use JGMaintenance\Backup\Backup_Manager;
 use JGMaintenance\Backup\Backup_Status;
 use JGMaintenance\Restore\Restore_Manager;
+use JGMaintenance\Restore\Restore_Status;
 use JGMaintenance\Scan\Config_Scanner;
 use JGMaintenance\Scan\File_Reader;
 use JGMaintenance\Scan\Scan_Manager;
@@ -353,74 +355,106 @@ class RestController {
 			BULW_REST_NAMESPACE,
 			'/restore',
 			array(
-				'methods'             => WP_REST_Server::CREATABLE,
-				'callback'            => array( $this, 'restore' ),
-				'permission_callback' => $guard,
-				'args'                => array(
-					'download_url'      => array(
-						'required'          => true,
-						'type'              => 'string',
-						'sanitize_callback' => 'esc_url_raw',
+				array(
+					'methods'             => WP_REST_Server::CREATABLE,
+					'callback'            => array( $this, 'restore' ),
+					'permission_callback' => $guard,
+					'args'                => array(
+						'download_url'      => array(
+							'required'          => true,
+							'type'              => 'string',
+							'sanitize_callback' => 'esc_url_raw',
+						),
+						'download_token'    => array(
+							'required'          => true,
+							'type'              => 'string',
+							'sanitize_callback' => 'sanitize_text_field',
+						),
+						'result_url'        => array(
+							'required'          => true,
+							'type'              => 'string',
+							'sanitize_callback' => 'esc_url_raw',
+						),
+						'restore_id'        => array(
+							'required'          => false,
+							'type'              => 'integer',
+							'sanitize_callback' => 'absint',
+						),
+						'rewrite_urls'      => array(
+							'required'          => false,
+							'type'              => 'boolean',
+							'default'           => true,
+							'sanitize_callback' => 'rest_sanitize_boolean',
+						),
+						// Absent means 'full', which is what every build before
+						// 1.13.0 did unconditionally.
+						'scope'             => array(
+							'required'          => false,
+							'type'              => 'string',
+							'enum'              => array( 'full', 'database' ),
+							'default'           => 'full',
+							'sanitize_callback' => 'sanitize_key',
+						),
+						// Absent means 'merge', which is what every build before
+						// 1.22.0 did unconditionally — and unlike `scope`, the
+						// unrecognised value here has to be the one that does *less*:
+						// `replace` deletes files the backup does not contain, and
+						// deleting a client's uploads on the strength of a parameter
+						// we failed to parse is the one outcome this must never have.
+						'files_mode'        => array(
+							'required'          => false,
+							'type'              => 'string',
+							'enum'              => array( 'merge', 'replace' ),
+							'default'           => 'merge',
+							'sanitize_callback' => 'sanitize_key',
+						),
+						// What the hub recorded for the stored blob. Both optional:
+						// an older hub sends neither, which means "no opinion" and
+						// not "failed" — the plugin reports that it could not check
+						// rather than pretending it did.
+						'ciphertext_sha256' => array(
+							'required'          => false,
+							'type'              => 'string',
+							'default'           => '',
+							'sanitize_callback' => 'sanitize_text_field',
+						),
+						'size_bytes'        => array(
+							'required'          => false,
+							'type'              => 'integer',
+							'default'           => 0,
+							'sanitize_callback' => 'absint',
+						),
+						// Absent means 'keep' — refuse a backup whose tables are
+						// not named the way this install reads them, which is what
+						// every build before 1.25.0 did. `adopt` renames them on
+						// the way in instead. It falls the same way as `files_mode`
+						// and for the same kind of reason: renaming is the more
+						// invasive of the two answers, and a parameter that did not
+						// parse must not be what decides to write a backup over a
+						// database under names nobody asked for.
+						'prefix_mode'       => array(
+							'required'          => false,
+							'type'              => 'string',
+							'enum'              => array( 'keep', 'adopt' ),
+							'default'           => 'keep',
+							'sanitize_callback' => 'sanitize_key',
+						),
 					),
-					'download_token'    => array(
-						'required'          => true,
-						'type'              => 'string',
-						'sanitize_callback' => 'sanitize_text_field',
-					),
-					'result_url'        => array(
-						'required'          => true,
-						'type'              => 'string',
-						'sanitize_callback' => 'esc_url_raw',
-					),
-					'restore_id'        => array(
-						'required'          => false,
-						'type'              => 'integer',
-						'sanitize_callback' => 'absint',
-					),
-					'rewrite_urls'      => array(
-						'required'          => false,
-						'type'              => 'boolean',
-						'default'           => true,
-						'sanitize_callback' => 'rest_sanitize_boolean',
-					),
-					// Absent means 'full', which is what every build before
-					// 1.13.0 did unconditionally.
-					'scope'             => array(
-						'required'          => false,
-						'type'              => 'string',
-						'enum'              => array( 'full', 'database' ),
-						'default'           => 'full',
-						'sanitize_callback' => 'sanitize_key',
-					),
-					// Absent means 'merge', which is what every build before
-					// 1.22.0 did unconditionally — and unlike `scope`, the
-					// unrecognised value here has to be the one that does *less*:
-					// `replace` deletes files the backup does not contain, and
-					// deleting a client's uploads on the strength of a parameter
-					// we failed to parse is the one outcome this must never have.
-					'files_mode'        => array(
-						'required'          => false,
-						'type'              => 'string',
-						'enum'              => array( 'merge', 'replace' ),
-						'default'           => 'merge',
-						'sanitize_callback' => 'sanitize_key',
-					),
-					// What the hub recorded for the stored blob. Both optional:
-					// an older hub sends neither, which means "no opinion" and
-					// not "failed" — the plugin reports that it could not check
-					// rather than pretending it did.
-					'ciphertext_sha256' => array(
-						'required'          => false,
-						'type'              => 'string',
-						'default'           => '',
-						'sanitize_callback' => 'sanitize_text_field',
-					),
-					'size_bytes'        => array(
-						'required'          => false,
-						'type'              => 'integer',
-						'default'           => 0,
-						'sanitize_callback' => 'absint',
-					),
+				),
+				// The counterpart of `GET /backup`, and the reason a restore is
+				// watchable at all: the work outlives the trigger by minutes or
+				// hours, spans several of this site's own cron ticks, and reports
+				// to the hub exactly once, at the end. Everything in between —
+				// which step, how far through it, what the run log says — exists
+				// only in `Restore_Status` until somebody asks for it.
+				//
+				// GET, unlike the trigger beside it: it takes no parameters, so
+				// there is nothing to travel outside the HMAC and the reason
+				// `/file`, `/residue` and `/trace` are POSTs does not apply.
+				array(
+					'methods'             => WP_REST_Server::READABLE,
+					'callback'            => array( $this, 'restore_status' ),
+					'permission_callback' => $guard,
 				),
 			)
 		);
@@ -867,7 +901,8 @@ class RestController {
 			(string) $request->get_param( 'scope' ),
 			(string) $request->get_param( 'files_mode' ),
 			(string) $request->get_param( 'ciphertext_sha256' ),
-			(int) $request->get_param( 'size_bytes' )
+			(int) $request->get_param( 'size_bytes' ),
+			(string) $request->get_param( 'prefix_mode' )
 		);
 		\JGMaintenance\Support\Audit_Log::record(
 			\JGMaintenance\Support\Audit_Log::RESTORE_TRIGGERED,
@@ -875,11 +910,37 @@ class RestController {
 				'source'     => 'hub',
 				'scope'      => Restore_Manager::normalize_scope( $request->get_param( 'scope' ) ),
 				'files_mode' => Restore_Manager::normalize_files_mode( $request->get_param( 'files_mode' ) ),
+				'prefix'     => Restore_Manager::normalize_prefix_mode( $request->get_param( 'prefix_mode' ) ),
 				// The hub's own row id, so the two halves of one restore can be
 				// put side by side without matching on a timestamp.
 				'restore_id' => (int) $request->get_param( 'restore_id' ),
 			)
 		);
 		return new WP_REST_Response( array( 'accepted' => true ), 202 );
+	}
+
+	/**
+	 * GET /restore — how far the running (or last) restore got.
+	 *
+	 * Answers with `Restore_Status::get_public()`: the ordered step list with
+	 * each step's state and figures, the report so far, the error if there is
+	 * one, and the run log. Never the job — it carries the hub's own download
+	 * bearer token — and never the absolute working path.
+	 *
+	 * `active` is the same distinction `GET /backup` draws, and it is the one
+	 * the hub reconciles on: a non-terminal step that has stopped being touched
+	 * is a run that died without reporting, which is otherwise indistinguishable
+	 * from a slow one. A site that has never restored anything answers
+	 * `{active: false}` with no status at all — "nothing has run here" rather
+	 * than an empty run.
+	 *
+	 * @return WP_REST_Response
+	 */
+	public function restore_status() {
+		$status = Restore_Status::get_public();
+		if ( null === $status ) {
+			return new WP_REST_Response( array( 'active' => false ), 200 );
+		}
+		return new WP_REST_Response( array_merge( array( 'active' => Restore_Status::is_running() ), $status ) );
 	}
 }
