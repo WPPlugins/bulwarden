@@ -66,6 +66,26 @@ class Database_Dumper {
 	const TARGET_BATCH_BYTES = 4194304;
 
 	/**
+	 * Most bytes of row tuples packed into one `INSERT` (1.27.0).
+	 *
+	 * One row per statement was the shape before this, and it is what made a
+	 * large restore slow: every statement is a round trip and, with InnoDB's
+	 * default autocommit, a transaction with its own log flush, which caps a
+	 * replay at about a thousand rows a second whatever the hardware. Packing
+	 * rows into one statement is how every other dumper does it.
+	 *
+	 * Half a megabyte, because the statement has to fit the *restoring*
+	 * server's `max_allowed_packet`, which is unknowable at dump time — it is
+	 * a different server whenever a backup is restored anywhere but where it
+	 * was made — and no MySQL or MariaDB in the field is configured below one
+	 * megabyte. `Restore\Database_Importer` splits a statement that still does
+	 * not fit, so this is a convenience for older importers rather than the
+	 * only line of defence. A single row larger than this becomes a statement
+	 * of its own, exactly as before.
+	 */
+	const MAX_INSERT_BYTES = 524288;
+
+	/**
 	 * Write a full dump of every table to $dest.
 	 *
 	 * @param string        $dest        Path to write the .sql file.
@@ -302,9 +322,7 @@ class Database_Dumper {
 				break;
 			}
 
-			foreach ( $page as $row ) {
-				fwrite( $out, self::insert_statement( $table, $row, $hex_columns ) );
-			}
+			self::write_rows( $out, $table, $page, $hex_columns );
 			$rows += count( $page );
 
 			// The cursor stays a validated decimal string, not a PHP int: a
@@ -361,9 +379,7 @@ class Database_Dumper {
 				break;
 			}
 
-			foreach ( $page as $row ) {
-				fwrite( $out, self::insert_statement( $table, $row, $hex_columns ) );
-			}
+			self::write_rows( $out, $table, $page, $hex_columns );
 			$rows   += count( $page );
 			$offset += $batch;
 
@@ -576,8 +592,11 @@ class Database_Dumper {
 	 * that row lands, and what lands is a different run's job — another site's
 	 * download token, another step, another cursor. The swap destroys the live
 	 * row either way (the new table simply does not have it, and the running
-	 * tick recreates it at its next cursor save), so what this exclusion buys is
-	 * that a **stale** row cannot take its place in the window between the two.
+	 * tick recreates it the moment the swap happens — see
+	 * `Restore_Status::after_options_swap()`, which exists because
+	 * `update_option()` on its own does *not* recreate a row the cache still
+	 * remembers), so what this exclusion buys is that a **stale** row cannot
+	 * take its place in the window between the two.
 	 *
 	 * Note what is deliberately *not* excluded: `bulw_settings`. It has to exist
 	 * after a restore or the site is left unpaired with no credentials at all,
@@ -599,20 +618,76 @@ class Database_Dumper {
 	}
 
 	/**
-	 * Build a single-row INSERT statement with safely-encoded values.
+	 * Write a page of rows as multi-row INSERT statements, each no larger than
+	 * `MAX_INSERT_BYTES`.
 	 *
-	 * @param string $table       Table name.
-	 * @param array  $row         Column => value map.
-	 * @param array  $hex_columns Lowercased column names to write as hex literals.
+	 * Tuples are separated by ",\n" so a statement stays readable in a text
+	 * editor and diffable; no value can contain a raw newline (`_real_escape`
+	 * writes one as `\n`, and binary columns are hex), so the importer's ";\n"
+	 * framing is untouched. Every row of one SELECT has the same columns in the
+	 * same order, which is what lets one column list head the whole statement.
+	 *
+	 * @param resource $out         Open write handle.
+	 * @param string   $table       Table name.
+	 * @param array    $rows        Rows, each a column => value map.
+	 * @param array    $hex_columns Lowercased column names to write as hex literals.
+	 * @return int Statements written.
+	 */
+	private static function write_rows( $out, $table, array $rows, array $hex_columns = array() ) {
+		if ( empty( $rows ) ) {
+			return 0;
+		}
+
+		$head       = self::insert_head( $table, array_keys( reset( $rows ) ) );
+		$buffer     = '';
+		$statements = 0;
+
+		foreach ( $rows as $row ) {
+			$tuple = self::row_tuple( $row, $hex_columns );
+			if ( '' !== $buffer && strlen( $buffer ) + 2 + strlen( $tuple ) > self::MAX_INSERT_BYTES ) {
+				fwrite( $out, $head . $buffer . ";\n" );
+				++$statements;
+				$buffer = '';
+			}
+			$buffer .= ( '' === $buffer ? '' : ",\n" ) . $tuple;
+		}
+
+		if ( '' !== $buffer ) {
+			fwrite( $out, $head . $buffer . ";\n" );
+			++$statements;
+		}
+
+		return $statements;
+	}
+
+	/**
+	 * `INSERT INTO `table` (`col`, …) VALUES ` — the part of a statement every
+	 * row shares.
+	 *
+	 * @param string $table   Table name.
+	 * @param array  $columns Column names, in row order.
 	 * @return string
 	 */
-	private static function insert_statement( $table, array $row, array $hex_columns = array() ) {
+	private static function insert_head( $table, array $columns ) {
+		$quoted = array();
+		foreach ( $columns as $col ) {
+			$quoted[] = self::quote_ident( $col );
+		}
+		return 'INSERT INTO ' . self::quote_ident( $table ) . ' (' . implode( ',', $quoted ) . ') VALUES ';
+	}
+
+	/**
+	 * One row as a parenthesised tuple of safely-encoded values.
+	 *
+	 * @param array $row         Column => value map.
+	 * @param array $hex_columns Lowercased column names to write as hex literals.
+	 * @return string
+	 */
+	private static function row_tuple( array $row, array $hex_columns = array() ) {
 		global $wpdb;
 
-		$columns = array();
-		$values  = array();
+		$values = array();
 		foreach ( $row as $col => $value ) {
-			$columns[] = self::quote_ident( $col );
 			if ( null === $value ) {
 				$values[] = 'NULL';
 			} elseif ( isset( $hex_columns[ strtolower( $col ) ] ) ) {
@@ -624,9 +699,21 @@ class Database_Dumper {
 				$values[] = "'" . $wpdb->_real_escape( $value ) . "'";
 			}
 		}
+		return '(' . implode( ',', $values ) . ')';
+	}
 
-		return 'INSERT INTO ' . self::quote_ident( $table ) . ' ('
-			. implode( ',', $columns ) . ') VALUES (' . implode( ',', $values ) . ");\n";
+	/**
+	 * Build a single-row INSERT statement with safely-encoded values — the
+	 * shape every dump before 1.27.0 was made of, kept for the one-row case and
+	 * as the pinned reference for the framing.
+	 *
+	 * @param string $table       Table name.
+	 * @param array  $row         Column => value map.
+	 * @param array  $hex_columns Lowercased column names to write as hex literals.
+	 * @return string
+	 */
+	private static function insert_statement( $table, array $row, array $hex_columns = array() ) {
+		return self::insert_head( $table, array_keys( $row ) ) . self::row_tuple( $row, $hex_columns ) . ";\n";
 	}
 
 	/**

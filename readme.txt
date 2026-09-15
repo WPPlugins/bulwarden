@@ -4,7 +4,7 @@ Tags: maintenance, security, backup, malware, monitoring
 Requires at least: 6.0
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.26.0
+Stable tag: 1.27.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -465,6 +465,40 @@ re-pair the site with your hub after updating, and re-enter the backup
 passphrase. Existing backups still need the old passphrase to decrypt.
 
 == Changelog ==
+
+= 1.27.0 =
+* Fixed: **a large restore no longer stops part-way through the database.**
+  Restoring the database replaces the WordPress options table, and the
+  restore's own progress record and its "carry on" timer were rows in that
+  table — so on a site big enough to need several rounds of work, the round
+  that swapped the table in was the last one that ever ran. The site sat
+  half-restored, the dashboard showed the last progress it had heard of, and
+  if the backup came from another site, the hub could no longer reach this one
+  at all. The restore now puts its own state and this site's own credentials
+  back the moment the table is swapped in, and carries on.
+* Fixed: each round of a long restore now starts the next one immediately
+  instead of waiting for a timer, which roughly halves the wall-clock time of a
+  restore that spans many rounds — and no longer depends on a visitor arriving
+  to trigger it.
+* Improved: **restoring a large database is many times faster.** Backups now
+  write rows in batches rather than one statement per row, and the restore
+  replays them inside transactions, so a database that used to trickle in at
+  about a thousand rows a second now goes back at the speed of the disk.
+  Backups made by earlier versions restore exactly as before.
+* Improved: a restore interrupted by the hosting provider (a killed process, a
+  dropped database connection) now resumes exactly where its last saved
+  progress left off. Previously the rows written since the last save were
+  replayed on top of themselves, which on a bad day was enough errors to
+  abandon the restore.
+* Improved: a restore that resumes after a pause keeps the database session
+  settings the backup asked for (character set, foreign-key checks, the rule
+  that keeps a row with id 0 from being renumbered).
+* Improved: two rounds of one restore can no longer run at the same time.
+* Improved: the hub's restore page now says when it could not ask the site for
+  progress, and why, rather than showing the last answer as if it were live.
+* Developer note: `BULW_RESTORE_TICK_BUDGET` (seconds) shortens a restore's
+  per-round budget so that a multi-round restore can be reproduced on a small
+  test site.
 
 = 1.26.0 =
 * New: **the scan now reports program files stored on your site.** A malware scan

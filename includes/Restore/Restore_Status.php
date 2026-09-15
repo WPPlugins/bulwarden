@@ -78,6 +78,21 @@ class Restore_Status {
 	 */
 	const WATCHDOG_DELAY = 180;
 
+	/**
+	 * The two resumption events, told apart by their arguments.
+	 *
+	 * Both fire `Restore_Manager::CRON_HOOK_RESUME`. They need different
+	 * arguments because WordPress refuses to schedule a single event within ten
+	 * minutes of an identical one (same hook, same args) — so with the watchdog
+	 * sitting three minutes ahead, the "come back now" event a pausing tick
+	 * asked for was silently dropped, and every tick was followed by ninety
+	 * seconds of waiting for the watchdog, and then for something to spawn
+	 * wp-cron at all. With distinct args they coexist: the prompt one runs the
+	 * next tick immediately, the watchdog stays ahead in case that tick dies.
+	 */
+	const ARGS_WATCHDOG = array( 'watchdog' );
+	const ARGS_NOW      = array( 'now' );
+
 	/** Most log lines kept; older lines are dropped (a marker records how many). */
 	const MAX_LOG_LINES = 200;
 
@@ -164,6 +179,14 @@ class Restore_Status {
 	 * @var float
 	 */
 	private static $tick_started = 0.0;
+
+	/**
+	 * The status this process last read or wrote. What `write()` carries on
+	 * from when the row itself has been swapped away by the import.
+	 *
+	 * @var array|null
+	 */
+	private static $current = null;
 
 	/**
 	 * Claim the "this site is busy with its own data" lock and write a fresh
@@ -253,7 +276,22 @@ class Restore_Status {
 		if ( self::$tick_started <= 0 ) {
 			return false;
 		}
-		return ( microtime( true ) - self::$tick_started ) >= self::TICK_BUDGET;
+		return ( microtime( true ) - self::$tick_started ) >= self::tick_budget();
+	}
+
+	/**
+	 * The tick budget in seconds. `BULW_RESTORE_TICK_BUDGET` overrides it so a
+	 * multi-tick restore can be produced on a small lab site — the resumption
+	 * paths are otherwise only ever exercised by a site large enough to need
+	 * them, which is the site nobody wants to debug on.
+	 *
+	 * @return int
+	 */
+	public static function tick_budget() {
+		if ( defined( 'BULW_RESTORE_TICK_BUDGET' ) && (int) BULW_RESTORE_TICK_BUDGET > 0 ) {
+			return (int) BULW_RESTORE_TICK_BUDGET;
+		}
+		return self::TICK_BUDGET;
 	}
 
 	/**
@@ -281,8 +319,27 @@ class Restore_Status {
 	 * @param array  $progress Progress fields to merge into that step's entry.
 	 */
 	private static function write( array $fields, $step = '', array $progress = array() ) {
+		// Ask the table, not the cache. The row this writes can vanish under a
+		// running tick: the import swaps the restored options table into place
+		// and the dumper leaves this row out of every dump on purpose. With the
+		// cached copy still answering, `update_option()` then ran an UPDATE
+		// that matched no row, returned false, and every cursor save from the
+		// swap onward was silently lost — the next tick found no status at all
+		// and quietly stopped. Reading from the table lets `update_option()`
+		// notice the row is gone and recreate it.
+		wp_cache_delete( self::OPTION, 'options' );
+
 		$status = self::get();
-		if ( null === $status || in_array( $status['step'], self::TERMINAL_STEPS, true ) ) {
+		if ( null === $status ) {
+			// Gone from the table. What this process last read or wrote is the
+			// run in progress, and is what carries on; a process that never
+			// held a status has nothing to write.
+			if ( null === self::$current ) {
+				return;
+			}
+			$status = self::$current;
+		}
+		if ( in_array( $status['step'], self::TERMINAL_STEPS, true ) ) {
 			return;
 		}
 
@@ -294,7 +351,25 @@ class Restore_Status {
 		$status['updated_at']  = time();
 		$status['log']         = self::$lines;
 		$status['log_dropped'] = self::$dropped;
+		self::$current         = $status;
 		update_option( self::OPTION, $status, false );
+	}
+
+	/**
+	 * Put the run's own state back after the import swapped the options table.
+	 *
+	 * Three things in that table belonged to this run and are now the backup's:
+	 * this status row (absent from every dump on purpose), the cron array
+	 * holding the resumption events, and the transient wp-cron uses as its
+	 * lock. Every cache still describes the table that was just retired, so
+	 * they are dropped first — a persistent object cache would otherwise keep
+	 * answering `get_option()` with rows that no longer exist, for the whole
+	 * site, not only for this class.
+	 */
+	public static function after_options_swap() {
+		wp_cache_flush();
+		self::write( array() );
+		self::arm_watchdog();
 	}
 
 	/**
@@ -463,21 +538,33 @@ class Restore_Status {
 	 * cursor save, and cleared when the run reaches a terminal step.
 	 */
 	public static function arm_watchdog() {
-		if ( wp_next_scheduled( Restore_Manager::CRON_HOOK_RESUME ) ) {
+		if ( wp_next_scheduled( Restore_Manager::CRON_HOOK_RESUME, self::ARGS_WATCHDOG ) ) {
 			return;
 		}
-		wp_schedule_single_event( time() + self::WATCHDOG_DELAY, Restore_Manager::CRON_HOOK_RESUME );
+		wp_schedule_single_event( time() + self::WATCHDOG_DELAY, Restore_Manager::CRON_HOOK_RESUME, self::ARGS_WATCHDOG );
 	}
 
 	/**
-	 * Remove any pending resumption event (the run is finished, one way or the
-	 * other).
+	 * Ask for the next tick right away, alongside the watchdog rather than
+	 * instead of it. See `ARGS_NOW` for why the two must carry different
+	 * arguments.
+	 */
+	public static function schedule_resume_now() {
+		wp_schedule_single_event( time(), Restore_Manager::CRON_HOOK_RESUME, self::ARGS_NOW );
+	}
+
+	/**
+	 * Remove every pending resumption event (the run is finished, one way or
+	 * the other) — both kinds, and the argument-less one earlier releases
+	 * scheduled.
 	 */
 	public static function disarm_watchdog() {
-		$next = wp_next_scheduled( Restore_Manager::CRON_HOOK_RESUME );
-		while ( $next ) {
-			wp_unschedule_event( $next, Restore_Manager::CRON_HOOK_RESUME );
-			$next = wp_next_scheduled( Restore_Manager::CRON_HOOK_RESUME );
+		foreach ( array( self::ARGS_WATCHDOG, self::ARGS_NOW, array() ) as $args ) {
+			$next = wp_next_scheduled( Restore_Manager::CRON_HOOK_RESUME, $args );
+			while ( $next ) {
+				wp_unschedule_event( $next, Restore_Manager::CRON_HOOK_RESUME, $args );
+				$next = wp_next_scheduled( Restore_Manager::CRON_HOOK_RESUME, $args );
+			}
 		}
 	}
 
@@ -601,7 +688,11 @@ class Restore_Status {
 	 */
 	public static function get() {
 		$status = get_option( self::OPTION );
-		return is_array( $status ) ? $status : null;
+		if ( ! is_array( $status ) ) {
+			return null;
+		}
+		self::$current = $status;
+		return $status;
 	}
 
 	/**

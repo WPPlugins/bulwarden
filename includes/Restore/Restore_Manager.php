@@ -253,17 +253,32 @@ class Restore_Manager {
 	 *
 	 * Fired by the watchdog event `Restore_Status` keeps scheduled ahead of the
 	 * run, which is what makes a hard kill survivable: the dying process cannot
-	 * reschedule itself, so the event has to already exist.
+	 * reschedule itself, so the event has to already exist — and by the prompt
+	 * event a pausing tick schedules for its successor (`ARGS_NOW`).
+	 *
+	 * @param string $why The event's argument: 'watchdog' or 'now' (see
+	 *                    `Restore_Status::ARGS_WATCHDOG`), or '' from a release
+	 *                    that scheduled the hook without one.
 	 */
-	public static function resume() {
+	public static function resume( $why = '' ) {
 		$status = Restore_Status::get();
 		if ( null === $status || in_array( $status['step'], Restore_Status::TERMINAL_STEPS, true ) ) {
 			Restore_Status::disarm_watchdog();
 			return;
 		}
 
+		if ( ! self::acquire_lease() ) {
+			// A tick of this restore is still running in another process — the
+			// watchdog firing while a slow tick overran, most likely. Two ticks
+			// replaying one cursor would insert the same rows twice, so this one
+			// stands down; the running tick schedules its own successor when it
+			// pauses, and re-arms the watchdog at every save in case it dies.
+			Restore_Status::arm_watchdog();
+			return;
+		}
+
 		Restore_Status::begin_tick( isset( $status['log'] ) && is_array( $status['log'] ) ? $status['log'] : array() );
-		Restore_Status::log( sprintf( 'Resuming at step "%s".', $status['step'] ) );
+		Restore_Status::log( sprintf( 'Resuming at step "%s"%s.', $status['step'], 'watchdog' === $why ? ' (watchdog)' : '' ) );
 		self::execute();
 	}
 
@@ -280,12 +295,21 @@ class Restore_Manager {
 
 		$status = Restore_Status::get();
 		if ( null === $status ) {
+			self::release_lease();
+			return;
+		}
+
+		// The first tick arrives through run(), which never asked; a resumed
+		// one already holds it.
+		if ( null === self::$lease && ! self::acquire_lease() ) {
+			Restore_Status::arm_watchdog();
 			return;
 		}
 
 		$job    = isset( $status['job'] ) && is_array( $status['job'] ) ? $status['job'] : array();
 		$maint  = false;
 		$paused = false;
+		$failed = false;
 
 		try {
 			$paused = self::phases( $status, $job, $maint );
@@ -293,7 +317,7 @@ class Restore_Manager {
 			self::fail( $job, $e->getMessage() );
 			self::maintenance_mode( false );
 			self::cleanup_work_dir();
-			return;
+			$failed = true;
 		} finally {
 			// Always lifted at the end of a tick — see the class docblock: a lock
 			// held between ticks would stop the cron run that resumes the job.
@@ -302,12 +326,87 @@ class Restore_Manager {
 			}
 		}
 
-		if ( $paused ) {
+		if ( $paused && ! $failed ) {
 			Restore_Status::arm_watchdog();
 			// Ask wp-cron to come back promptly rather than waiting for traffic.
-			wp_schedule_single_event( time(), self::CRON_HOOK_RESUME );
+			Restore_Status::schedule_resume_now();
+		}
+
+		// Released before the next tick is spawned, or it would find the lease
+		// held by a process that has finished with the restore and stand down —
+		// wp-cron goes on running other plugins' events for a while after this
+		// returns, and the process is alive for all of it.
+		self::release_lease();
+
+		if ( $paused && ! $failed ) {
 			spawn_cron();
 		}
+	}
+
+	/**
+	 * Handle on the lock file while this process holds the tick lease.
+	 *
+	 * @var resource|null
+	 */
+	private static $lease = null;
+
+	/**
+	 * Claim the right to run a tick of the restore.
+	 *
+	 * The status row is the mutex between *runs*; this is the mutex between
+	 * *ticks* of one run. The watchdog fires three minutes after it was armed
+	 * whether or not the tick that armed it has finished, and a tick can outrun
+	 * its budget — the pause check sits between statements, and a single swap
+	 * of a large table, or a `RENAME` waiting on a metadata lock, can take
+	 * longer than the margin. Two processes replaying one cursor would each
+	 * insert the same rows.
+	 *
+	 * A file lock rather than an option, because the options table is exactly
+	 * what the import replaces mid-run. Held until the process ends or
+	 * `release_lease()` runs; the operating system drops it for a process that
+	 * was killed. A filesystem that cannot lock at all (`$would_block` never
+	 * set) is treated as unlocked, which is how every release before this
+	 * behaved.
+	 *
+	 * @return bool True when this process may run a tick.
+	 */
+	private static function acquire_lease() {
+		if ( null !== self::$lease ) {
+			return true;
+		}
+
+		$base = self::prepare_base();
+		$path = $base . '/tick.lock';
+
+		// phpcs:disable WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions -- a lock file in the restore's own working area; WP_Filesystem has no flock() and this must work inside a wp-cron request with no credentials.
+		$handle = @fopen( $path, 'c' );
+		if ( ! $handle ) {
+			return true;
+		}
+
+		$would_block = 0;
+		if ( ! flock( $handle, LOCK_EX | LOCK_NB, $would_block ) ) {
+			fclose( $handle );
+			return 0 === (int) $would_block;
+		}
+		// phpcs:enable WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions
+
+		self::$lease = $handle;
+		return true;
+	}
+
+	/**
+	 * Give the tick lease back.
+	 */
+	private static function release_lease() {
+		if ( null === self::$lease ) {
+			return;
+		}
+		// phpcs:disable WordPress.WP.AlternativeFunctions -- see acquire_lease().
+		flock( self::$lease, LOCK_UN );
+		fclose( self::$lease );
+		// phpcs:enable WordPress.WP.AlternativeFunctions
+		self::$lease = null;
 	}
 
 	/**
@@ -482,16 +581,33 @@ class Restore_Manager {
 			$result = Database_Importer::import(
 				$sql,
 				array(
-					'atomic'        => ! empty( $report['atomic_possible'] ),
-					'options_table' => $wpdb->options,
+					'atomic'           => ! empty( $report['atomic_possible'] ),
+					'options_table'    => $wpdb->options,
 					// Empty unless the backup's prefix is not this site's and
 					// the hub asked for the rename; see Prefix_Remap.
-					'prefix'        => isset( $report['prefix'] ) && is_array( $report['prefix'] ) ? $report['prefix'] : array(),
-					'cursor'        => $cursor,
-					'should_pause'  => $pause,
-					'log'           => $log,
-					'on_progress'   => static function ( $c, $stats ) {
+					'prefix'           => isset( $report['prefix'] ) && is_array( $report['prefix'] ) ? $report['prefix'] : array(),
+					'cursor'           => $cursor,
+					'should_pause'     => $pause,
+					'log'              => $log,
+					'on_progress'      => static function ( $c, $stats ) {
 						Restore_Status::save_cursor( Restore_Status::STEP_DATABASE, $c, self::db_progress( $stats ) );
+					},
+					// The restored options table has just become the live one,
+					// and with it every option row this site had is the
+					// backup's — including the ones this restore runs on. Put
+					// those back now, in this tick, rather than at the end of
+					// the phase: on a large site the end is many ticks away,
+					// and in between the next tick would find no status row to
+					// resume from, no resumption event in the cron array, and
+					// the hub would find a site answering under another site's
+					// key.
+					'on_options_table' => static function () use ( &$report, $work, $log ) {
+						Restore_Status::after_options_swap();
+						Restore_Status::log( 'Options table swapped in; this restore\'s own state was put back so the next tick can find it.' );
+						if ( ! isset( $report['identity'] ) ) {
+							$report['identity'] = Identity::reapply( $work, $log );
+							Restore_Status::update( array( 'report' => $report ) );
+						}
 					},
 				)
 			);
@@ -513,11 +629,12 @@ class Restore_Manager {
 				$report['prefix']           = Prefix_Remap::repair_keys( $report['prefix'], $log );
 			}
 
-			// And here for the same reason, at the first moment the restored
-			// options table exists: from the swap until this runs, the site is
-			// answering the hub under whatever pairing the backup carried, and
-			// every signed call is refused as an unknown key.
-			$report['identity'] = Identity::reapply( $work, $log );
+			// Normally already done the moment the options table was swapped in
+			// (above). This is the backstop for a dump that never named one, or
+			// an import that reached here without the swap firing the callback.
+			if ( ! isset( $report['identity'] ) ) {
+				$report['identity'] = Identity::reapply( $work, $log );
+			}
 			Restore_Status::update( array( 'report' => $report ) );
 
 			Restore_Status::finish_step( Restore_Status::STEP_DATABASE, self::db_progress( $result ) );
@@ -868,6 +985,9 @@ class Restore_Manager {
 			'routines'         => (int) $result['routines'],
 			'routines_failed'  => (int) $result['routines_failed'],
 			'oversized'        => (int) $result['oversized'],
+			// Rows a killed tick had already written, met again on the resume
+			// and skipped. Additive; an older hub ignores it.
+			'replayed'         => isset( $result['replayed'] ) ? (int) $result['replayed'] : 0,
 			'errors'           => $result['errors'],
 			'errors_truncated' => ! empty( $result['errors_truncated'] ),
 			'atomic'           => ! empty( $result['atomic'] ),
@@ -1101,6 +1221,22 @@ class Restore_Manager {
 	}
 
 	/**
+	 * The base directory, created and sealed against the web server on first
+	 * use. Both the working directories and the tick lease live under it.
+	 *
+	 * @return string
+	 */
+	private static function prepare_base() {
+		$base = self::uploads_base();
+		if ( ! is_dir( $base ) ) {
+			wp_mkdir_p( $base );
+			file_put_contents( $base . '/.htaccess', "Require all denied\nDeny from all\n" ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
+			file_put_contents( $base . '/index.html', '' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
+		}
+		return $base;
+	}
+
+	/**
 	 * The working directory for this run, creating and recording it on the first
 	 * tick and reusing it on every later one — the decrypted archive is the most
 	 * expensive thing here to produce twice.
@@ -1109,13 +1245,7 @@ class Restore_Manager {
 	 * @return string
 	 */
 	private static function work_dir( array $status ) {
-		$base = self::uploads_base();
-
-		if ( ! is_dir( $base ) ) {
-			wp_mkdir_p( $base );
-			file_put_contents( $base . '/.htaccess', "Require all denied\nDeny from all\n" ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
-			file_put_contents( $base . '/index.html', '' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
-		}
+		$base = self::prepare_base();
 
 		$work = isset( $status['work_dir'] ) ? (string) $status['work_dir'] : '';
 		if ( '' !== $work && is_dir( $work ) ) {
