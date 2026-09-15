@@ -4,7 +4,7 @@ Tags: maintenance, security, backup, malware, monitoring
 Requires at least: 6.0
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.27.2
+Stable tag: 1.27.3
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -465,6 +465,22 @@ re-pair the site with your hub after updating, and re-enter the backup
 passphrase. Existing backups still need the old passphrase to decrypt.
 
 == Changelog ==
+
+= 1.27.3 =
+* Fixed: **a restore of a large backup no longer leaves the site stuck showing
+  "Briefly unavailable for scheduled maintenance".** Downloading and decrypting
+  a backup take as long as they take, and a round of work that had spent its
+  whole time doing that went on to start restoring the database anyway — which
+  begins by switching the site into maintenance mode. It then managed a single
+  instruction before stopping for the round, so the maintenance mode bought
+  nothing; and because WordPress checks for maintenance mode before it loads
+  any plugin, a round that did not live long enough to switch it back off took
+  the site's own timer down with it — the timer being the only thing that could
+  start the next round. The site sat unavailable, and the restore sat still,
+  until WordPress itself gave up on the maintenance flag ten minutes later. A
+  round that is out of time now stops cleanly between phases, and maintenance
+  mode is switched off the moment the database work pauses rather than at the
+  very end of the round.
 
 = 1.27.2 =
 * Fixed: **restoring a backup onto a different site now rewrites its addresses

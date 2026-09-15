@@ -520,6 +520,9 @@ class Restore_Manager {
 				)
 			);
 			$step = Restore_Status::STEP_DECRYPT;
+			if ( self::out_of_time( $step ) ) {
+				return true;
+			}
 		}
 
 		// ---- Decrypt --------------------------------------------------------
@@ -575,6 +578,9 @@ class Restore_Manager {
 
 			$step   = Restore_Status::STEP_DATABASE;
 			$cursor = array();
+			if ( self::out_of_time( $step ) ) {
+				return true;
+			}
 		}
 
 		// ---- Database -------------------------------------------------------
@@ -649,6 +655,17 @@ class Restore_Manager {
 				)
 			);
 
+			if ( empty( $result['done'] ) ) {
+				// Lifted here rather than left to the tick's `finally`, and what
+				// the difference buys is the length of the window in which a
+				// request that dies leaves the lock behind. The import has
+				// stopped; everything below this is option writes, and a lock
+				// that outlives the request stops the wp-cron run that would
+				// resume the restore — see out_of_time().
+				self::maintenance_mode( false );
+				$maint = false;
+			}
+
 			$report['db'] = self::db_report( $result );
 			Restore_Status::update( array( 'report' => $report ) );
 
@@ -686,6 +703,9 @@ class Restore_Manager {
 			$step   = Restore_Status::STEP_FILES;
 			$cursor = array();
 			Restore_Status::save_cursor( $step, $cursor );
+			if ( self::out_of_time( $step ) ) {
+				return true;
+			}
 		}
 
 		// ---- Files ----------------------------------------------------------
@@ -738,6 +758,9 @@ class Restore_Manager {
 			$step   = Restore_Status::STEP_URLS;
 			$cursor = array();
 			Restore_Status::save_cursor( $step, $cursor );
+			if ( self::out_of_time( $step ) ) {
+				return true;
+			}
 		}
 
 		// ---- URL rewrite ----------------------------------------------------
@@ -970,6 +993,47 @@ class Restore_Manager {
 		return array(
 			'atomic_possible' => ! empty( $caps['rename'] ),
 		);
+	}
+
+	/**
+	 * Whether this tick is out of time to *begin* the phase it has reached.
+	 *
+	 * The budget is otherwise only consulted between statements, files and rows
+	 * — inside a phase — and the two phases that cannot consult it at all are
+	 * download and decrypt: each blocks in a single call for as long as the blob
+	 * takes. So a tick routinely reaches the next boundary minutes past a
+	 * 90-second budget, and before this it went straight on into whatever came
+	 * next.
+	 *
+	 * **For the database phase that was actively harmful.** Its first act is to
+	 * take WordPress' `.maintenance` lock; with the budget already spent it then
+	 * ran one statement, found the budget spent and paused. The lock bought that
+	 * one statement — and if the request did not survive the bookkeeping that
+	 * follows the pause (a 150-second request being killed by php-fpm's
+	 * `request_terminate_timeout` is the ordinary way that happens), nothing
+	 * lifted it. `wp_maintenance()` runs at `wp-settings.php` line ~79 with no
+	 * carve-out for cron, so from that moment the site answered core's 503 to
+	 * *everything*, the wp-cron loopback that is the only thing that could
+	 * resume the restore included, until core's own ten-minute staleness window
+	 * let a request through. One slow download therefore wedged the restore for
+	 * ten minutes at a time, with the site serving a maintenance splash to its
+	 * visitors throughout and the hub's progress poll answered by core rather
+	 * than by this plugin.
+	 *
+	 * The step is recorded before the pause, so the next tick begins that phase
+	 * rather than repeating the one that has just finished.
+	 *
+	 * @param string $step   The phase about to be entered.
+	 * @param array  $cursor Cursor for that phase — empty at a boundary.
+	 * @return bool True when the caller should pause instead.
+	 */
+	private static function out_of_time( $step, array $cursor = array() ) {
+		if ( ! Restore_Status::tick_expired() ) {
+			return false;
+		}
+		Restore_Status::log( sprintf( 'This round is out of time before "%s" begins; will resume.', $step ) );
+		Restore_Status::save_cursor( $step, $cursor );
+		return true;
 	}
 
 	/**
