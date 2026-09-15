@@ -28,6 +28,14 @@
  * including why the old refusal's advice — edit `wp-config.php` — took the site
  * down along with the agent that was meant to perform the restore.
  *
+ * **Addresses.** With `rewrite_urls` on, the backup's recorded home URL, admin
+ * URL and filesystem path are replaced throughout the database with this
+ * install's own. *This install's own* are read at pre-flight, before anything is
+ * replaced, and carried to the rewrite in the report: `home` and `siteurl` are
+ * rows in the options table, so from the swap onward the live ones are the
+ * backup's, and a rewrite that reads them there points the restored site back at
+ * the domain it was copied from. See `own_addresses()` and `rewrite_pairs()`.
+ *
  * The scope, mode and prefix decision actually performed are reported back in
  * `report.scope`, `report.files.mode` and `report.prefix`, so the hub records
  * what happened rather than what it asked for.
@@ -451,6 +459,15 @@ class Restore_Manager {
 				Restore_Status::log( 'Could not record this site\'s own credentials before restoring; if this backup came from another site, the hub may not be able to reach this one afterwards.' );
 			}
 
+			// The same argument one row over. `home` and `siteurl` are option
+			// rows too, so the addresses the rewrite has to rewrite *to* only
+			// exist to be read until the import swaps the table in. Recorded in
+			// the report rather than a file, because the report is what
+			// `Restore_Status::after_options_swap()` puts back across the swap
+			// and what every later tick reads — the same way the prefix decision
+			// is made once and read back rather than made twice.
+			$report['destination'] = self::own_addresses();
+
 			$report = array_merge( $report, self::preflight( $job ) );
 			Restore_Status::update( array( 'report' => $report ) );
 			Restore_Status::finish_step( Restore_Status::STEP_CHECKING );
@@ -524,8 +541,12 @@ class Restore_Manager {
 			// same decision rather than making a second one.
 			$report['prefix'] = Prefix_Remap::plan( $manifest, isset( $job['prefix_mode'] ) ? $job['prefix_mode'] : Prefix_Remap::MODE_KEEP );
 
+			// `new_url` is the address recorded at pre-flight rather than one read
+			// here: it is the same figure the rewrite works from, and by now
+			// `home_url()` may already be answering out of the backup's options
+			// table.
 			$report['old_url']      = isset( $manifest['home_url'] ) ? $manifest['home_url'] : '';
-			$report['new_url']      = untrailingslashit( home_url() );
+			$report['new_url']      = isset( $report['destination']['home'] ) ? (string) $report['destination']['home'] : '';
 			$report['scope']        = $scope;
 			$report['rewrite_urls'] = ! empty( $job['rewrite_urls'] );
 			$report['manifest']     = array(
@@ -721,7 +742,8 @@ class Restore_Manager {
 
 		// ---- URL rewrite ----------------------------------------------------
 		if ( self::before( $step, Restore_Status::STEP_FINISHING ) ) {
-			$pairs = ! empty( $job['rewrite_urls'] ) ? self::rewrite_pairs( self::manifest_from_zip( $zip ) ) : array();
+			$destination = isset( $report['destination'] ) && is_array( $report['destination'] ) ? $report['destination'] : array();
+			$pairs       = ! empty( $job['rewrite_urls'] ) ? self::rewrite_pairs( self::manifest_from_zip( $zip ), $destination ) : array();
 
 			if ( $pairs ) {
 				Restore_Status::begin_step( Restore_Status::STEP_URLS, array( 'unit' => 'tables' ) );
@@ -765,14 +787,17 @@ class Restore_Manager {
 					'cells_failed' => 0,
 					'pairs'        => 0,
 				);
-				// Two different facts, and an agency reading the timeline is
-				// owed the difference: the rewrite was turned off, or it was
+				// Three different facts, and an agency reading the timeline is
+				// owed the difference: the rewrite was turned off; or it was
 				// asked for and the backup's recorded address already matches
-				// this site's, so there was nothing to replace.
-				Restore_Status::skip_step(
-					Restore_Status::STEP_URLS,
-					empty( $job['rewrite_urls'] ) ? Restore_Status::SKIP_NOT_REQUESTED : Restore_Status::SKIP_NO_ADDRESSES
-				);
+				// this site's, so there was nothing to replace; or this site's
+				// own address was never recorded, so there was nothing to
+				// rewrite *to* that was not a guess.
+				$reason = self::urls_skip_reason( $job, $destination );
+				if ( Restore_Status::SKIP_UNKNOWN_ADDRESSES === $reason ) {
+					Restore_Status::log( 'This site\'s own addresses were not recorded before the database was restored, so the backup\'s addresses were left in place rather than rewritten to a guess.' );
+				}
+				Restore_Status::skip_step( Restore_Status::STEP_URLS, $reason );
 			}
 
 			$step   = Restore_Status::STEP_FINISHING;
@@ -948,6 +973,50 @@ class Restore_Manager {
 	}
 
 	/**
+	 * The addresses this install answers on, as its own database records them.
+	 *
+	 * **Read at pre-flight, before the import replaces them.** `home` and
+	 * `siteurl` are ordinary option rows, and the restored options table carries
+	 * the backup's — so this is only answerable before the swap, and the answer
+	 * has to travel to the rewrite rather than be asked for again there.
+	 *
+	 * **`get_option()`, never `home_url()`/`site_url()`.** Those two force the
+	 * *current request's* scheme onto the stored value (`is_ssl()`), and a
+	 * restore runs inside a wp-cron loopback whose scheme is a fact about the
+	 * loopback and not about the site: on a site whose recorded address is
+	 * `http://` it hands back `https://`, and a rewrite built from that moves
+	 * every address in the database to a scheme the server may not serve. The
+	 * option is also what the `option_home`/`option_siteurl` filters answer with
+	 * for a site that sets `WP_HOME`/`WP_SITEURL` in `wp-config.php`, so nothing
+	 * is lost by not going through the wrappers.
+	 *
+	 * @return array{home:string,site:string}
+	 */
+	private static function own_addresses() {
+		return array(
+			'home' => untrailingslashit( (string) get_option( 'home' ) ),
+			'site' => untrailingslashit( (string) get_option( 'siteurl' ) ),
+		);
+	}
+
+	/**
+	 * Why the address rewrite did nothing, as an id the hub holds the wording for.
+	 *
+	 * @param array $job         Job description.
+	 * @param array $destination This site's own addresses, as recorded at pre-flight.
+	 * @return string One of `Restore_Status`'s SKIP_* reasons.
+	 */
+	private static function urls_skip_reason( array $job, array $destination ) {
+		if ( empty( $job['rewrite_urls'] ) ) {
+			return Restore_Status::SKIP_NOT_REQUESTED;
+		}
+		if ( empty( $destination['home'] ) && empty( $destination['site'] ) ) {
+			return Restore_Status::SKIP_UNKNOWN_ADDRESSES;
+		}
+		return Restore_Status::SKIP_NO_ADDRESSES;
+	}
+
+	/**
 	 * The address pairs to rewrite, longest-needle-first ordering handled by the
 	 * rewriter.
 	 *
@@ -956,21 +1025,41 @@ class Restore_Manager {
 	 * the old absolute filesystem path in every plugin that stored one — which
 	 * after a host move names a directory that no longer exists.
 	 *
-	 * @param array $manifest Backup manifest.
+	 * **The addresses rewritten *to* are passed in and never read here, and that
+	 * is the whole of this method's history.** This step runs after the database
+	 * import, usually ticks after it, and by then `home_url()` and `site_url()`
+	 * are answering out of the *backup's* options table. So the rewrite asked the
+	 * backup where the backup had come from, and did one of two things: agreed
+	 * with itself and rewrote nothing, leaving a restored site addressing the
+	 * domain it was copied from; or — because `home_url()` forces the current
+	 * request's scheme onto the value — differed from it by the scheme alone and
+	 * rewrote the whole database from `http://old-site` to `https://old-site`,
+	 * reporting every cell it changed as a success. Both outcomes look like a
+	 * clean restore in the report and in the log.
+	 *
+	 * **An address that was never recorded produces no pair at all.** By the time
+	 * this runs there is nowhere left to recover it from, and the guess is the
+	 * bug above; the step is skipped as `unknown_addresses` and says so, which is
+	 * this package's "nothing to do" and "we could not look" rule one more time.
+	 * The filesystem path is the exception and is still read live: `ABSPATH` is a
+	 * constant this request defined for itself, and no restore can change it.
+	 *
+	 * @param array $manifest    Backup manifest.
+	 * @param array $destination This site's own addresses, as recorded at pre-flight.
 	 * @return array Array of array( from, to, label ).
 	 */
-	private static function rewrite_pairs( array $manifest ) {
+	private static function rewrite_pairs( array $manifest, array $destination ) {
 		$pairs = array();
 
 		$old_home = isset( $manifest['home_url'] ) ? untrailingslashit( (string) $manifest['home_url'] ) : '';
-		$new_home = untrailingslashit( home_url() );
-		if ( '' !== $old_home && $old_home !== $new_home ) {
+		$new_home = isset( $destination['home'] ) ? untrailingslashit( (string) $destination['home'] ) : '';
+		if ( '' !== $old_home && '' !== $new_home && $old_home !== $new_home ) {
 			$pairs[] = array( $old_home, $new_home, 'home URL' );
 		}
 
 		$old_site = isset( $manifest['site_url'] ) ? untrailingslashit( (string) $manifest['site_url'] ) : '';
-		$new_site = untrailingslashit( site_url() );
-		if ( '' !== $old_site && $old_site !== $new_site ) {
+		$new_site = isset( $destination['site'] ) ? untrailingslashit( (string) $destination['site'] ) : '';
+		if ( '' !== $old_site && '' !== $new_site && $old_site !== $new_site ) {
 			$pairs[] = array( $old_site, $new_site, 'WordPress address' );
 		}
 

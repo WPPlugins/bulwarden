@@ -4,7 +4,7 @@ Tags: maintenance, security, backup, malware, monitoring
 Requires at least: 6.0
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.27.1
+Stable tag: 1.27.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -465,6 +465,22 @@ re-pair the site with your hub after updating, and re-enter the backup
 passphrase. Existing backups still need the old passphrase to decrypt.
 
 == Changelog ==
+
+= 1.27.2 =
+* Fixed: **restoring a backup onto a different site now rewrites its addresses
+  to *this* site's.** With "rewrite addresses" ticked, the restore replaced the
+  backup's web address with the address it read from the site — but it read it
+  after the backup's database was already in place, so it was reading the
+  backup's own address back. A backup moved to a new domain either had nothing
+  rewritten at all, leaving the restored site pointing at the domain it was
+  copied from, or had every address in the database rewritten from `http://` to
+  `https://` on that old domain. The restore reported success in both cases.
+  This site's addresses are now recorded before the restore starts and used as
+  the target; if they could not be recorded, the addresses are left alone and
+  the restore says so instead of guessing.
+* Fixed: a backup now records the site's own stored web address rather than the
+  address of the internal request that happened to start it, so the restore
+  searches for the address that is really in the backup.
 
 = 1.27.1 =
 * Fixed: **a long restore of a backup that predates this plugin now finishes.**

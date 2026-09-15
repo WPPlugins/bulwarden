@@ -455,6 +455,19 @@ class Backup_Manager {
 	/**
 	 * Build the manifest describing this site (used by restore).
 	 *
+	 * The two addresses come from `get_option()` rather than `site_url()` and
+	 * `home_url()`, and the difference matters because a restore search-replaces
+	 * the database for exactly these strings. The wrappers force the *current
+	 * request's* scheme onto the stored value, and a backup runs inside a wp-cron
+	 * loopback whose scheme is a fact about the loopback — so the same site
+	 * backed up twice could record `http://site` once and `https://site` the
+	 * next time, and a needle carrying the scheme the site does not actually
+	 * store matches nothing in the dump it was taken from: the restore rewrites
+	 * no address at all and reports success. The option is what the rows being
+	 * replaced hold, and is what `WP_HOME`/`WP_SITEURL` answer with for a site
+	 * that sets its address in `wp-config.php`. The other half of this pairing is
+	 * `Restore_Manager::own_addresses()`.
+	 *
 	 * @return array
 	 */
 	private static function manifest() {
@@ -465,8 +478,8 @@ class Backup_Manager {
 			'format_version' => 1,
 			'archive'        => 'zip',
 			'created_at'     => gmdate( 'c' ),
-			'site_url'       => site_url(),
-			'home_url'       => home_url(),
+			'site_url'       => untrailingslashit( (string) get_option( 'siteurl' ) ),
+			'home_url'       => untrailingslashit( (string) get_option( 'home' ) ),
 			'wp_version'     => get_bloginfo( 'version' ),
 			'php_version'    => PHP_VERSION,
 			'db_name'        => DB_NAME,

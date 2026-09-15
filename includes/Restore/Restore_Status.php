@@ -144,13 +144,20 @@ class Restore_Status {
 	 * - `no_addresses`   — the rewrite was asked for and the backup's recorded
 	 *                      address already matches this site's, so there is
 	 *                      nothing to replace.
+	 * - `unknown_addresses` — the rewrite was asked for and this site's *own*
+	 *                      address was never recorded, so there was nothing to
+	 *                      rewrite to. Kept apart from `no_addresses` because
+	 *                      they are opposite facts: one says the site is already
+	 *                      addressed correctly, the other that nobody could tell.
+	 *                      See `Restore_Manager::rewrite_pairs()`.
 	 *
 	 * A step skipped for a reason the hub has never heard of still renders as
 	 * skipped; only the sentence goes generic.
 	 */
-	const SKIP_DATABASE_ONLY = 'database_only';
-	const SKIP_NOT_REQUESTED = 'not_requested';
-	const SKIP_NO_ADDRESSES  = 'no_addresses';
+	const SKIP_DATABASE_ONLY     = 'database_only';
+	const SKIP_NOT_REQUESTED     = 'not_requested';
+	const SKIP_NO_ADDRESSES      = 'no_addresses';
+	const SKIP_UNKNOWN_ADDRESSES = 'unknown_addresses';
 
 	/**
 	 * Log lines for the current tick, plus whatever earlier ticks recorded.
