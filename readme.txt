@@ -4,7 +4,7 @@ Tags: maintenance, security, backup, malware, monitoring
 Requires at least: 6.0
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.27.3
+Stable tag: 1.28.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -465,6 +465,35 @@ re-pair the site with your hub after updating, and re-enter the backup
 passphrase. Existing backups still need the old passphrase to decrypt.
 
 == Changelog ==
+
+= 1.28.0 =
+* New: **a banner on a site that has the plugin but is not connected to
+  anyone.** Until a site is paired with a maintenance hub the plugin does
+  nothing at all — no backups, no scans, nothing watched — and from the
+  dashboard that is indistinguishable from a plugin quietly working. Anyone who
+  can install plugins now sees a notice saying so, with the way to connect the
+  site one click away, and it can be put off for a month at a time. The support
+  widget on the dashboard no longer says Bulwarden maintains a site that nobody
+  has agreed to maintain.
+* New: **a way to ask Bulwarden for help when there is no maintenance provider
+  at all.** The Request help button on the dashboard writes to whoever looks
+  after the site, which is no use to somebody who installed this and has nobody.
+  The plugin's own settings screen now carries a short form that reaches
+  Bulwarden directly, and says exactly what it sends: the site's address, its
+  WordPress and PHP versions and the reply address typed into it. Nothing else,
+  and no keys.
+* New: **the hub is told whether a backup encryption passphrase has been set** —
+  the fact that there is one, never the passphrase itself, which stays on this
+  site and is never sent anywhere. Without one every backup stops before it
+  starts, and an agency previously found that out from a failed run at three in
+  the morning rather than from the setup nobody finished.
+* New: **five more malware detections**, from a study of 400,000 production
+  webservers (Kasturi et al., *Mistrust Plugins You Must*): code that redefines
+  a built-in PHP function instead of loading the real one, a function name
+  assembled from fragments and then called, a file written to disk, made
+  executable and run, code that deletes the file it ran from, and the branding
+  "nulled" plugin marketplaces stamp into the paid plugins they give away with
+  something added.
 
 = 1.27.3 =
 * Fixed: **a restore of a large backup no longer leaves the site stuck showing

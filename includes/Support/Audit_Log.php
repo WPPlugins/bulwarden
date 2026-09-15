@@ -49,6 +49,8 @@ class Audit_Log {
 	const TRACE_TRIGGERED         = 'trace.triggered';
 	const HELP_REQUESTED          = 'help.requested';
 	const HELP_REQUEST_FAILED     = 'help.request_failed';
+	const INTRO_REQUESTED         = 'intro.requested';
+	const INTRO_REQUEST_FAILED    = 'intro.request_failed';
 
 	/** Human-readable labels for the known actions. */
 	const LABELS = array(
@@ -78,6 +80,8 @@ class Audit_Log {
 		self::TRACE_TRIGGERED         => 'Traced a page for the maintenance provider',
 		self::HELP_REQUESTED          => 'Requested help from the maintenance provider',
 		self::HELP_REQUEST_FAILED     => 'Could not send a help request',
+		self::INTRO_REQUESTED         => 'Asked Bulwarden for a maintenance provider',
+		self::INTRO_REQUEST_FAILED    => 'Could not reach Bulwarden to ask for a provider',
 	);
 
 	/**

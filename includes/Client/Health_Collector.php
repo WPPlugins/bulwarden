@@ -9,6 +9,7 @@
 namespace JGMaintenance\Client;
 
 use JGMaintenance\Scan\Plugin_Census;
+use JGMaintenance\Support\Settings_Store;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -49,6 +50,13 @@ class Health_Collector {
 				// backup this site has ever taken.
 				'table_prefix'  => (string) $wpdb->prefix,
 			),
+			// What this site can do with a backup, which is one question and
+			// not the passphrase itself: the passphrase lives only on the site
+			// and the hub must never receive it. Reported because a site with
+			// none aborts every backup before it starts, and an agency should
+			// learn that from the setup they have not finished rather than from
+			// a run that failed at 3am.
+			'backup'       => $this->backup(),
 			'updates'      => $this->updates(),
 			// Whether an update that already changed this site's files never
 			// finished: a pending core schema upgrade, a leftover .maintenance
@@ -64,6 +72,29 @@ class Health_Collector {
 			// trace anywhere in WordPress to go back and measure.
 			'mail'         => Mail_Monitor::snapshot(),
 			'site_health'  => $this->site_health(),
+		);
+	}
+
+	/**
+	 * What the hub may know about this site's backup configuration.
+	 *
+	 * Exactly one bit today, and deliberately a *bit*: whether a passphrase is
+	 * set, never the passphrase, its length, or anything else that narrows it.
+	 * The hub stores ciphertext it cannot read and that is the whole design —
+	 * so what travels here is only what the hub needs in order to stop asking a
+	 * site for backups it is not configured to make.
+	 *
+	 * Additive: a hub too old to read this ignores the key, and a hub that
+	 * reads it must treat an *absent* key as "unknown" rather than as `false`.
+	 * Saying "no passphrase is set" about a site nobody asked would invite the
+	 * one fix that destroys data — setting a new one makes every existing
+	 * backup of that site undecryptable.
+	 *
+	 * @return array { passphrase_set }
+	 */
+	private function backup() {
+		return array(
+			'passphrase_set' => '' !== trim( (string) Settings_Store::get( 'backup.passphrase', '' ) ),
 		);
 	}
 

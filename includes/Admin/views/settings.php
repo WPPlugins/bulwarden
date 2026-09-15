@@ -929,6 +929,74 @@ $severity_labels = array(
 				</div>
 			</section>
 
+			<?php
+			/*
+			 * The other half of "not connected yet". The connect string above is
+			 * the answer for an admin whose agency asked them to install this; for
+			 * one who found the plugin on their own it is a dead end — there is
+			 * nobody to paste it to. This card is that person's way out, and it
+			 * disappears the moment a hub has paired the site, because from then on
+			 * the request belongs to their provider and the dashboard's Request help
+			 * button is the route to them.
+			 */
+			$intro_available = \JGMaintenance\Support\Intro_Request::is_available();
+			$intro_cooldown  = $intro_available ? \JGMaintenance\Support\Intro_Request::cooldown_remaining() : 0;
+			if ( $intro_available ) :
+				?>
+				<section class="bulw-card" id="bulw-no-provider" aria-labelledby="bulw-no-provider-title">
+					<header class="bulw-card__head">
+						<div class="bulw-card__heading">
+							<h2 class="bulw-card__title" id="bulw-no-provider-title"><?php esc_html_e( 'No maintenance provider?', 'bulwarden' ); ?></h2>
+							<p class="bulw-card__sub"><?php esc_html_e( 'Tell Bulwarden about this site and somebody will get back to you.', 'bulwarden' ); ?></p>
+						</div>
+					</header>
+					<div class="bulw-card__body">
+						<p class="bulw-help">
+							<?php esc_html_e( 'This plugin is the site half of a managed service: on its own it waits to be told what to do. If nobody looks after this site yet, send us a note and we will reply by email.', 'bulwarden' ); ?>
+						</p>
+						<?php if ( $intro_cooldown > 0 ) : ?>
+							<p class="bulw-help">
+								<?php
+								printf(
+									/* translators: %s: human-readable time, e.g. "12 minutes". */
+									esc_html__( 'Your last request is on its way. You can send another in %s.', 'bulwarden' ),
+									esc_html( human_time_diff( time(), time() + $intro_cooldown ) )
+								);
+								?>
+							</p>
+						<?php else : ?>
+							<form method="post" action="<?php echo esc_url( $action_url ); ?>">
+								<input type="hidden" name="action" value="<?php echo esc_attr( \JGMaintenance\Admin\Connect_Notice::INTRO_ACTION ); ?>" />
+								<?php wp_nonce_field( \JGMaintenance\Admin\Connect_Notice::INTRO_ACTION ); ?>
+								<div class="bulw-field bulw-field--stacked">
+									<label class="bulw-field__label" for="bulw-intro-email"><?php esc_html_e( 'Reply to', 'bulwarden' ); ?></label>
+									<div class="bulw-field__control">
+										<input type="email" id="bulw-intro-email" name="bulw_intro_email" class="regular-text"
+											value="<?php echo esc_attr( wp_get_current_user()->user_email ); ?>" />
+									</div>
+								</div>
+								<div class="bulw-field bulw-field--stacked">
+									<label class="bulw-field__label" for="bulw-intro-message"><?php esc_html_e( 'Anything we should know', 'bulwarden' ); ?></label>
+									<div class="bulw-field__control">
+										<textarea id="bulw-intro-message" name="bulw_intro_message" rows="4" class="large-text"></textarea>
+										<p class="bulw-help">
+											<?php
+											printf(
+												/* translators: %s: this site's address. */
+												esc_html__( 'We will be told this site is %s, which WordPress and PHP version it runs, and the address above. Nothing else is sent, and no key is shared.', 'bulwarden' ),
+												esc_html( $site_host )
+											);
+											?>
+										</p>
+									</div>
+								</div>
+								<button type="submit" class="button button-primary"><?php esc_html_e( 'Ask Bulwarden', 'bulwarden' ); ?></button>
+							</form>
+						<?php endif; ?>
+					</div>
+				</section>
+			<?php endif; ?>
+
 			<?php if ( '' !== $provider || '' !== $support_email || '' !== $logo_url ) : ?>
 				<section class="bulw-card" aria-labelledby="bulw-provider-title">
 					<header class="bulw-card__head">

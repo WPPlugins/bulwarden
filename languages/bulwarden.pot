@@ -12,6 +12,40 @@ msgstr ""
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
 
+#: includes/Admin/Connect_Notice.php:121
+msgid "%s is installed but not connected yet."
+msgstr ""
+
+#: includes/Admin/Connect_Notice.php:122
+msgid "Until this site is paired with a maintenance hub it is not being backed up, scanned or watched — the plugin is waiting, not working."
+msgstr ""
+
+#: includes/Admin/Connect_Notice.php:125 includes/Admin/views/settings.php:387 includes/Admin/views/settings.php:619 includes/Admin/views/support-card.php:69
+msgid "Connect this site"
+msgstr ""
+
+#: includes/Admin/Connect_Notice.php:127
+msgid "I don’t have a maintenance provider"
+msgstr ""
+
+#: includes/Admin/Connect_Notice.php:132
+msgid "Remind me in %d day"
+msgid_plural "Remind me in %d days"
+msgstr[0] ""
+msgstr[1] ""
+
+#: includes/Admin/Connect_Notice.php:149 includes/Admin/Connect_Notice.php:163 includes/Admin/Support_Card.php:164
+msgid "You are not allowed to do that."
+msgstr ""
+
+#: includes/Admin/Connect_Notice.php:201
+msgid "Thank you — your request has reached Bulwarden. Somebody will email you back. Nothing about this site has been shared beyond what the form showed you."
+msgstr ""
+
+#: includes/Admin/Connect_Notice.php:208 includes/Admin/Support_Card.php:211
+msgid "The request could not be sent."
+msgstr ""
+
 #: includes/Admin/Settings.php:124
 msgid "Settings"
 msgstr ""
@@ -172,16 +206,8 @@ msgstr ""
 msgid "Insufficient permissions."
 msgstr ""
 
-#: includes/Admin/Support_Card.php:164
-msgid "You are not allowed to do that."
-msgstr ""
-
 #: includes/Admin/Support_Card.php:201
 msgid "Your request has been sent to %s. Their team has been notified and will be in touch."
-msgstr ""
-
-#: includes/Admin/Support_Card.php:211
-msgid "The request could not be sent."
 msgstr ""
 
 #: includes/Admin/Support_Card.php:234
@@ -192,8 +218,28 @@ msgstr ""
 msgid "Send a help request to %s? Everyone on their team will be notified that this site needs attention."
 msgstr ""
 
+#: includes/Admin/views/settings.php:1005
+msgid "Sent by the hub that manages this site. Read-only here."
+msgstr ""
+
+#: includes/Admin/views/settings.php:1011
+msgid "Provider logo"
+msgstr ""
+
+#: includes/Admin/views/settings.php:1032
+msgid "Your provider has turned off the Support widget on this site’s dashboard."
+msgstr ""
+
 #: includes/Admin/views/settings.php:104
 msgid "Connected to your provider"
+msgstr ""
+
+#: includes/Admin/views/settings.php:1042
+msgid "This server"
+msgstr ""
+
+#: includes/Admin/views/settings.php:1043
+msgid "What backups and scans have to work with here."
 msgstr ""
 
 #: includes/Admin/views/settings.php:106
@@ -404,10 +450,6 @@ msgstr ""
 msgid "Backups are uploaded to your provider, so this site has to be paired first."
 msgstr ""
 
-#: includes/Admin/views/settings.php:387 includes/Admin/views/settings.php:619
-msgid "Connect this site"
-msgstr ""
-
 #: includes/Admin/views/settings.php:393
 msgid "Set an encryption passphrase below before running a backup — it is what makes the uploaded copy readable only by you."
 msgstr ""
@@ -448,7 +490,7 @@ msgstr ""
 msgid "Where it goes"
 msgstr ""
 
-#: includes/Admin/views/settings.php:514 includes/Admin/views/settings.php:936
+#: includes/Admin/views/settings.php:1004 includes/Admin/views/settings.php:514
 msgid "Your provider"
 msgstr ""
 
@@ -658,67 +700,87 @@ msgstr ""
 msgid "Regenerate credentials"
 msgstr ""
 
-#: includes/Admin/views/settings.php:937
-msgid "Sent by the hub that manages this site. Read-only here."
+#: includes/Admin/views/settings.php:949
+msgid "No maintenance provider?"
 msgstr ""
 
-#: includes/Admin/views/settings.php:943
-msgid "Provider logo"
+#: includes/Admin/views/settings.php:950
+msgid "Tell Bulwarden about this site and somebody will get back to you."
 msgstr ""
 
-#: includes/Admin/views/settings.php:964
-msgid "Your provider has turned off the Support widget on this site’s dashboard."
+#: includes/Admin/views/settings.php:955
+msgid "This plugin is the site half of a managed service: on its own it waits to be told what to do. If nobody looks after this site yet, send us a note and we will reply by email."
 msgstr ""
 
-#: includes/Admin/views/settings.php:974
-msgid "This server"
+#: includes/Admin/views/settings.php:962
+msgid "Your last request is on its way. You can send another in %s."
 msgstr ""
 
-#: includes/Admin/views/settings.php:975
-msgid "What backups and scans have to work with here."
+#: includes/Admin/views/settings.php:972
+msgid "Reply to"
+msgstr ""
+
+#: includes/Admin/views/settings.php:979
+msgid "Anything we should know"
+msgstr ""
+
+#: includes/Admin/views/settings.php:986
+msgid "We will be told this site is %s, which WordPress and PHP version it runs, and the address above. Nothing else is sent, and no key is shared."
 msgstr ""
 
 #: includes/Admin/views/settings.php:99
 msgid "Connected to %s"
 msgstr ""
 
-#: includes/Admin/views/support-card.php:117
-msgid "Email:"
+#: includes/Admin/views/settings.php:993
+msgid "Ask Bulwarden"
 msgstr ""
 
-#: includes/Admin/views/support-card.php:133
-msgid "Phone:"
-msgstr ""
-
-#: includes/Admin/views/support-card.php:140
-msgid "Support contact details have not been set up yet. Check back soon."
-msgstr ""
-
-#: includes/Admin/views/support-card.php:47
-msgid "This site is maintained by %s."
-msgstr ""
-
-#: includes/Admin/views/support-card.php:58
-msgid "Contact support"
-msgstr ""
-
-#: includes/Admin/views/support-card.php:80
+#: includes/Admin/views/support-card.php:102
 msgid "What do you need help with? (optional)"
 msgstr ""
 
-#: includes/Admin/views/support-card.php:88
+#: includes/Admin/views/support-card.php:110
 msgid "Optional: what is going wrong?"
 msgstr ""
 
-#: includes/Admin/views/support-card.php:90
+#: includes/Admin/views/support-card.php:112
 msgid "Request help"
 msgstr ""
 
-#: includes/Admin/views/support-card.php:98
+#: includes/Admin/views/support-card.php:120
 msgid "A request was just sent — you can send another in %d minute."
 msgid_plural "A request was just sent — you can send another in %d minutes."
 msgstr[0] ""
 msgstr[1] ""
+
+#: includes/Admin/views/support-card.php:139
+msgid "Email:"
+msgstr ""
+
+#: includes/Admin/views/support-card.php:155
+msgid "Phone:"
+msgstr ""
+
+#: includes/Admin/views/support-card.php:169
+msgid "Support contact details have not been set up yet. Check back soon."
+msgstr ""
+
+#: includes/Admin/views/support-card.php:53
+msgid "This site is not connected to a maintenance provider yet, so nothing is being backed up, scanned or watched."
+msgstr ""
+
+#: includes/Admin/views/support-card.php:58
+msgid "This site is maintained by %s."
+msgstr ""
+
+#: includes/Admin/views/support-card.php:71
+msgid "Ask whoever administers this site to finish connecting it."
+msgstr ""
+
+#: includes/Admin/views/support-card.php:80
+msgid "Contact support"
+msgstr ""
 
 #: includes/Backup/Backup_Manager.php:110
 msgid "The hub did not accept the backup request."
@@ -744,7 +806,7 @@ msgstr ""
 msgid "Cancelled by admin."
 msgstr ""
 
-#: includes/Backup/Backup_Status.php:258 includes/Restore/Restore_Status.php:433
+#: includes/Backup/Backup_Status.php:258 includes/Restore/Restore_Status.php:956
 msgid "Starting…"
 msgstr ""
 
@@ -764,11 +826,11 @@ msgstr ""
 msgid "Uploading to your provider…"
 msgstr ""
 
-#: includes/Backup/Backup_Status.php:263 includes/Restore/Restore_Status.php:441
+#: includes/Backup/Backup_Status.php:263 includes/Restore/Restore_Status.php:964
 msgid "Completed"
 msgstr ""
 
-#: includes/Backup/Backup_Status.php:264 includes/Restore/Restore_Status.php:442
+#: includes/Backup/Backup_Status.php:264 includes/Restore/Restore_Status.php:965
 msgid "Failed"
 msgstr ""
 
@@ -816,19 +878,19 @@ msgstr ""
 msgid "PHP's mail() function"
 msgstr ""
 
-#: includes/Client/RestController.php:120
+#: includes/Client/RestController.php:122
 msgid "Plugin files or theme stylesheets to update. Ignored for core."
 msgstr ""
 
-#: includes/Client/RestController.php:282
+#: includes/Client/RestController.php:284
 msgid "For action=clean: the paths to delete. Only paths the last scan reported are accepted."
 msgstr ""
 
-#: includes/Client/RestController.php:320
+#: includes/Client/RestController.php:322
 msgid "Site-relative path to render, e.g. \"/\"."
 msgstr ""
 
-#: includes/Client/RestController.php:856
+#: includes/Client/RestController.php:890
 msgid "This site is already busy with a backup or restore; nothing was changed."
 msgstr ""
 
@@ -948,31 +1010,31 @@ msgstr ""
 msgid "Update failed."
 msgstr ""
 
-#: includes/Restore/Restore_Status.php:434
+#: includes/Restore/Restore_Status.php:957
 msgid "Checking this site can be restored…"
 msgstr ""
 
-#: includes/Restore/Restore_Status.php:435
+#: includes/Restore/Restore_Status.php:958
 msgid "Downloading the backup…"
 msgstr ""
 
-#: includes/Restore/Restore_Status.php:436
+#: includes/Restore/Restore_Status.php:959
 msgid "Decrypting…"
 msgstr ""
 
-#: includes/Restore/Restore_Status.php:437
+#: includes/Restore/Restore_Status.php:960
 msgid "Restoring the database…"
 msgstr ""
 
-#: includes/Restore/Restore_Status.php:438
+#: includes/Restore/Restore_Status.php:961
 msgid "Restoring files…"
 msgstr ""
 
-#: includes/Restore/Restore_Status.php:439
+#: includes/Restore/Restore_Status.php:962
 msgid "Rewriting URLs…"
 msgstr ""
 
-#: includes/Restore/Restore_Status.php:440
+#: includes/Restore/Restore_Status.php:963
 msgid "Finishing up…"
 msgstr ""
 
@@ -1032,7 +1094,7 @@ msgstr ""
 msgid "The hub did not accept the scan request."
 msgstr ""
 
-#: includes/Support/Help_Request.php:103
+#: includes/Support/Help_Request.php:103 includes/Support/Intro_Request.php:134
 msgid "The request could not be prepared."
 msgstr ""
 
@@ -1050,6 +1112,18 @@ msgstr ""
 
 #: includes/Support/Help_Request.php:96
 msgid "A help request from this site was sent a moment ago. Your provider already has it — please give them a little time to reply."
+msgstr ""
+
+#: includes/Support/Intro_Request.php:120
+msgid "This site is already connected to a maintenance provider — use the Request help button on the dashboard instead."
+msgstr ""
+
+#: includes/Support/Intro_Request.php:128
+msgid "A request from this site was sent a few minutes ago. It has arrived — please give us a little time to reply."
+msgstr ""
+
+#: includes/Support/Intro_Request.php:164
+msgid "Bulwarden did not accept the request. Please try again later, or email hello@bulwarden.net."
 msgstr ""
 
 #: includes/Support/Residue_Scanner.php:173

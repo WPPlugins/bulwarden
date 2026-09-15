@@ -14,6 +14,10 @@
  *                            not a button the agency chose to offer.
  * @var int    $help_cooldown  Seconds until another request may be sent.
  * @var string $help_action    admin-post action name for the request form.
+ * @var bool   $unpaired       Whether this site has no hub at all, in which case
+ *                            it has no provider and the card must not name one.
+ * @var bool   $can_connect    Whether the reader may open the plugin's settings.
+ * @var string $connect_url    Where the connect string lives.
  */
 
 defined( 'ABSPATH' ) || exit;
@@ -41,15 +45,33 @@ $contact_button = $support_email && ! empty( $show_contact );
 
 	<p class="bulw-support-intro">
 		<?php
-		echo esc_html(
-			sprintf(
-				/* translators: %s: the agency / provider name */
-				__( 'This site is maintained by %s.', 'bulwarden' ),
-				$provider
-			)
-		);
+		if ( ! empty( $unpaired ) ) {
+			// Nobody has agreed to maintain this site, so the card must not say
+			// anyone has. The product name is the fallback for a *paired* site
+			// whose agency set no name, and printing it here told every fresh
+			// install that Bulwarden was already looking after it.
+			esc_html_e( 'This site is not connected to a maintenance provider yet, so nothing is being backed up, scanned or watched.', 'bulwarden' );
+		} else {
+			echo esc_html(
+				sprintf(
+					/* translators: %s: the agency / provider name */
+					__( 'This site is maintained by %s.', 'bulwarden' ),
+					$provider
+				)
+			);
+		}
 		?>
 	</p>
+
+	<?php if ( ! empty( $unpaired ) ) : ?>
+		<p class="bulw-support-detail">
+			<?php if ( ! empty( $can_connect ) ) : ?>
+				<a class="button button-primary" href="<?php echo esc_url( $connect_url ); ?>"><?php esc_html_e( 'Connect this site', 'bulwarden' ); ?></a>
+			<?php else : ?>
+				<?php esc_html_e( 'Ask whoever administers this site to finish connecting it.', 'bulwarden' ); ?>
+			<?php endif; ?>
+		</p>
+	<?php endif; ?>
 
 	<?php if ( $contact_button || $help_available ) : ?>
 		<p class="bulw-support-actions">
@@ -135,7 +157,14 @@ $contact_button = $support_email && ! empty( $show_contact );
 		</p>
 	<?php endif; ?>
 
-	<?php if ( ! $support_email && ! $support_phone && ! $help_available ) : ?>
+	<?php
+	/*
+	 * Only for a site that *has* a provider. "Check back soon" on an unpaired
+	 * install promises somebody is coming who has not been asked yet — the two
+	 * sentences above already say what is true there.
+	 */
+	?>
+	<?php if ( empty( $unpaired ) && ! $support_email && ! $support_phone && ! $help_available ) : ?>
 		<p class="bulw-support-detail">
 			<?php esc_html_e( 'Support contact details have not been set up yet. Check back soon.', 'bulwarden' ); ?>
 		</p>

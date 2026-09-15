@@ -7,6 +7,7 @@
 
 namespace JGMaintenance;
 
+use JGMaintenance\Admin\Connect_Notice;
 use JGMaintenance\Admin\Settings;
 use JGMaintenance\Admin\Support_Card;
 use JGMaintenance\Backup\Backup_Manager;
@@ -80,6 +81,11 @@ final class Plugin {
 
 		$this->safe_init( Settings::class );
 		$this->safe_init( Support_Card::class );
+		// The banner an unpaired install shows. Registered unconditionally —
+		// it decides for itself whether there is anything to say, and the
+		// install it exists for is precisely the one nobody visits the
+		// plugin's own screen on.
+		$this->safe_init( Connect_Notice::class );
 		$this->safe_init( RestController::class );
 
 		// Background backup runner (scheduled from the /backup REST trigger).

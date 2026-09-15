@@ -251,6 +251,15 @@ class Support_Card {
 		$show_contact   = self::contact_enabled();
 		$help_cooldown  = Help_Request::cooldown_remaining();
 		$help_action    = self::HELP_ACTION;
+		// An unpaired site has no provider, and the card's first sentence is a
+		// claim about who maintains this site. With no branding pushed it fell
+		// back to the product name and told the owner that Bulwarden maintains
+		// their site, which nobody has agreed to — so the card says what is
+		// actually true instead, and points whoever can act at the one screen
+		// where they can.
+		$unpaired    = ! Connect_Notice::is_connected();
+		$can_connect = current_user_can( Settings::CAP );
+		$connect_url = Settings::page_url() . '#bulw-connection';
 		require BULW_PLUGIN_DIR . 'includes/Admin/views/support-card.php';
 	}
 }

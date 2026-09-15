@@ -555,6 +555,119 @@ class Signature_Scanner {
 				'label'    => 'System fingerprinting next to command execution',
 			),
 
+			// --- Techniques named in Kasturi et al., "Mistrust Plugins You
+			// Must" (IEEE S&P / USENIX Sec 2022), whose YODA study of 400K
+			// production webservers modelled fourteen malicious-plugin
+			// behaviours as dataflows. Four of those had no rule here, and the
+			// four below are them; the other ten are covered by the table above
+			// or were judged unshippable against this corpus. The paper's own
+			// numbers set the grades: the behaviour it reported the most false
+			// positives on is the one graded lowest here.
+			array(
+				// "LibraryFunctionExists". A plugin that finds a PHP library
+				// function missing and *reimplements* it rather than including
+				// the library — which is how a payload gets `base64_decode` onto
+				// a host whose `disable_functions` removed it, and how an older
+				// generation of shells hid the decode step from a scanner
+				// reading function names. Benign code checks `function_exists`
+				// constantly; what it does next is `return`, or include a
+				// polyfill package, not define its own `gzinflate`.
+				//
+				// **`warning`, and the paper is why.** Four of the five false
+				// positives in its evaluation were exactly this — real plugins
+				// that redefine `base64_decode` when it is absent — so the shape
+				// is rare rather than impossible in honest code. The function
+				// list is therefore restricted to ones that have existed since
+				// PHP 4/5.0 and are never legitimately polyfilled; the genuinely
+				// polyfilled names (`str_contains`, `hex2bin`, `random_bytes`,
+				// `array_key_first`) are deliberately absent, since a Composer
+				// polyfill package is the commonest honest form of this shape
+				// and would fire on a large share of any fleet.
+				'id'       => 'library_function_redefine',
+				'severity' => 'warning',
+				'pattern'  => '/function_exists\s*\(\s*([\'"])(base64_decode|base64_encode|gzinflate|gzuncompress|str_rot13|create_function|assert|preg_replace|shell_exec|passthru|system|curl_exec|file_get_contents|file_put_contents)\1\s*\)[\s\S]{0,240}?\bfunction\s+\2\s*\(/i',
+				'label'    => 'Redefines a built-in PHP function instead of including the library',
+			),
+			array(
+				// "FunctionReconstruction". A dangerous function's name split
+				// across string literals, concatenated into a variable and then
+				// called through it — the standard way to keep `eval`,
+				// `shell_exec` or `base64_decode` out of a scanner's reach
+				// without obfuscating anything else. `reversed_function_name`
+				// above catches the same intent spelled backwards; this catches
+				// it spelled in pieces.
+				//
+				// Three or more literals, and the *call* is what makes it a
+				// finding: building a string out of fragments is ordinary, and
+				// calling that string as a function is not. Kept to `warning`
+				// rather than `critical` because obfuscated licensing code in
+				// premium plugins uses the same trick, Layer A can never clear a
+				// plugin wordpress.org does not publish, and a critical is what
+				// the hub's package pre-scan refuses an update on.
+				'id'       => 'function_name_reconstruction',
+				'severity' => 'warning',
+				'pattern'  => '/\$([a-z_]\w{0,32})\s*=\s*(?:[\'"][^\'"\n]{0,24}[\'"]\s*\.\s*){2,}[\'"][^\'"\n]{0,24}[\'"]\s*;[\s\S]{0,400}?@?\$\1\s*\(/i',
+				'label'    => 'Builds a function name from string fragments and calls it',
+			),
+			array(
+				// "Cryptominer": write a file, make it executable, run it. The
+				// paper's own sequence, and the dynamic twin of
+				// `Executable_Scanner`'s `executable_file` — that one finds the
+				// binary sitting on the disk, this one finds the code that put
+				// it there and started it.
+				//
+				// **`info`, for `executable_file`'s exact reason.** An image
+				// optimiser that fetches platform binaries at runtime does all
+				// three of these, correctly, on every install that needs its
+				// tools — and it is among the most installed plugins there are.
+				// Nothing separates its sequence from a miner's, so a `warning`
+				// would badge "Malware found" across most of a fleet. `info`
+				// reaches the security tab, badges nothing and alerts nobody,
+				// which is the right grade for a fact an operator should see on
+				// a site that has no business doing this.
+				'id'       => 'executable_dropper',
+				'severity' => 'info',
+				'pattern'  => '/(?:file_put_contents|fwrite|move_uploaded_file|\bcopy)\s*\([\s\S]{0,300}?\bchmod\s*\([^;\n]{0,120}?0?7[0-7][0-7]\s*[,)][\s\S]{0,300}?(?:\bshell_exec|\bpassthru|\bproc_open|\bpopen|\bsystem|\bexec)\s*\(/i',
+				'label'    => 'Writes a file, makes it executable and runs it',
+			),
+			array(
+				// "FakePlugin", the half of it that is a shape rather than a
+				// name: run something, then erase the file that ran it. The
+				// paper describes the payload arriving in a superglobal, being
+				// decoded, executed and deleted — and the deletion is the part
+				// with no honest reading, because a plugin file that removes
+				// itself after executing code leaves the site with the effect
+				// and none of the evidence.
+				//
+				// Anchored on the *execution* sink rather than on a decode, so
+				// an installer that unpacks something and then tidies itself up
+				// does not match unless it also ran code. `critical`.
+				'id'       => 'self_deleting_payload',
+				'severity' => 'critical',
+				'pattern'  => '/(?:\beval\s*\(|\bassert\s*\(|\bcreate_function\s*\(|\bshell_exec\s*\(|\bsystem\s*\(|\bpassthru\s*\(|\bproc_open\s*\()[\s\S]{0,400}?\bunlink\s*\(\s*@?\s*(?:__FILE__|\$_SERVER\s*\[\s*[\'"]SCRIPT_FILENAME[\'"]\s*\])/i',
+				'label'    => 'Runs code and then deletes the file that ran it',
+			),
+			array(
+				// Where a plugin came from, which the same paper found to be the
+				// single largest source of malicious plugins in the wild: a
+				// "nulled" marketplace redistributing a paid plugin with a
+				// payload added. Those sites stamp their own name into the file
+				// they repackage, so the marker is `webshell_marker`'s method
+				// pointed at provenance rather than at behaviour — a literal
+				// honest code has no reason to contain.
+				//
+				// **`warning`, not `critical`: this is not a claim that the file
+				// is malicious.** The paper is explicit that not every plugin
+				// carrying nulled metadata carries malware. What it is is a
+				// plugin nobody supports, that will never receive a security
+				// update, and that an agency has to know is on a site they are
+				// responsible for.
+				'id'       => 'nulled_marketplace_marker',
+				'severity' => 'warning',
+				'pattern'  => '/(?:nulled\s+(?:by|from|version|release)\b|shared\s+on\s+[\w-]+\.(?:com|net|org|co|io)|vestathemes|downloadfreethemes|weadown|wplocker|gplvault|festingervault|nulledteam|themesdad|null24|\bgpldl\b)/i',
+				'label'    => 'Carries the branding of a “nulled” plugin marketplace',
+			),
+
 			// --- Campaign fingerprints. ---
 			// `webshell_marker`'s method applied to WordPress malware rather than
 			// to generic shells: a literal that published research ties to one
