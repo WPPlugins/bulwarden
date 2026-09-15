@@ -4,7 +4,7 @@ Tags: maintenance, security, backup, malware, monitoring
 Requires at least: 6.0
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.27.0
+Stable tag: 1.27.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -465,6 +465,22 @@ re-pair the site with your hub after updating, and re-enter the backup
 passphrase. Existing backups still need the old passphrase to decrypt.
 
 == Changelog ==
+
+= 1.27.1 =
+* Fixed: **a long restore of a backup that predates this plugin now finishes.**
+  Restoring the database replaces the list of active plugins with the backup's,
+  and a backup taken before this plugin was installed does not list it. On a
+  site big enough to need several rounds of work, the round after the swap
+  loaded WordPress without the plugin, so nothing was left to carry on and the
+  restore sat half-done until the hub gave up. The plugin now puts itself back
+  the moment the table is swapped in, in the same round.
+* Changed: **a restore never writes WordPress' drop-in files**
+  (`object-cache.php`, `db.php`, `advanced-cache.php` and the rest of that
+  family in `wp-content`). They are loaded before any plugin and are tied to
+  the server they were written on — a cache server address, database hosts,
+  absolute paths — so a backup's copy restored onto another server took the
+  whole site down before anything could repair it. The copy already on the site
+  is kept, and the restore log says which files were left alone.
 
 = 1.27.0 =
 * Fixed: **a large restore no longer stops part-way through the database.**

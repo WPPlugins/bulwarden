@@ -7,6 +7,23 @@
  * directory plus its working directories are skipped so the code executing the
  * restore isn't pulled out from under itself.
  *
+ * **WordPress' drop-ins are never written either, and the reason is where they
+ * load.** `advanced-cache.php`, `db.php` and `object-cache.php` are loaded by
+ * `wp-settings.php` before `wp_not_installed()`, before must-use plugins and
+ * long before this plugin — and each one binds the site to its host: a Redis
+ * or Memcached address, a `db-config.php` naming database servers, absolute
+ * paths into the cache plugin that generated it. Restored onto any other
+ * machine (a staging twin, a site rebuilt after a compromise, a blob attached
+ * by hand) the backup's copy fatals *every* request before any plugin code
+ * runs, wp-admin and `jgm/v1` included, so nothing on the site can notice or
+ * repair it and the agency's next move is FTP. The whole list WordPress
+ * recognises (`dropins()`, the same set as core's `_get_dropins()`) is
+ * skipped rather than just those three, because every entry loads ahead of
+ * this plugin and the failure is the same shape for each. On a same-site
+ * restore the copy already on disk is the one the currently installed cache
+ * plugin wrote, which is the right one to keep; and the skip is *counted*
+ * (`skipped_reasons.dropin`) and logged per file, never silent.
+ *
  * **Two modes, and the difference matters more than it looks.**
  *
  * `merge` (the default, and the only behaviour before 1.22.0) writes the
@@ -95,6 +112,45 @@ class File_Restorer {
 	}
 
 	/**
+	 * The files WordPress loads *instead of* a plugin, relative to the site root.
+	 *
+	 * Core's own list (`_get_dropins()` in `wp-admin/includes/plugin.php`),
+	 * including the multisite ones — a file that is only consulted on multisite
+	 * is still a file that would be consulted before this plugin loads.
+	 *
+	 * @return array
+	 */
+	public static function dropins() {
+		return array(
+			'wp-content/advanced-cache.php',
+			'wp-content/db.php',
+			'wp-content/db-error.php',
+			'wp-content/install.php',
+			'wp-content/maintenance.php',
+			'wp-content/object-cache.php',
+			'wp-content/php-error.php',
+			'wp-content/fatal-error-handler.php',
+			'wp-content/sunrise.php',
+			'wp-content/blog-deleted.php',
+			'wp-content/blog-inactive.php',
+			'wp-content/blog-suspended.php',
+		);
+	}
+
+	/**
+	 * Whether a site-relative path is one of WordPress' drop-ins.
+	 *
+	 * Exact matches only: `wp-content/plugins/x/object-cache.php` is a plugin's
+	 * template for one, and `object-cache.php` at the root is nothing at all.
+	 *
+	 * @param string $relative Normalised site-relative path.
+	 * @return bool
+	 */
+	public static function is_dropin( $relative ) {
+		return in_array( (string) $relative, self::dropins(), true );
+	}
+
+	/**
 	 * Directories `replace` mode may prune. Everything else is merged even in
 	 * replace mode.
 	 *
@@ -169,6 +225,15 @@ class File_Restorer {
 				}
 				if ( self::is_protected( $relative, $keep ) ) {
 					self::skip( $state, 'protected' );
+					continue;
+				}
+				if ( self::is_dropin( $relative ) ) {
+					// Bounded: there are a dozen of these at most, so one
+					// line each is affordable and names the file.
+					self::skip( $state, 'dropin' );
+					if ( $log ) {
+						call_user_func( $log, sprintf( 'File restore: not writing %s. A drop-in binds a site to its host and loads before this plugin, so a wrong one could not be repaired from here; the copy on disk is kept.', $relative ) );
+					}
 					continue;
 				}
 
@@ -421,7 +486,7 @@ class File_Restorer {
 	 * "12 files skipped" is not an answer to anything; which twelve and why is.
 	 *
 	 * @param array  $state  State, by reference.
-	 * @param string $reason One of protected|bad_path|unwritable|unreadable|undeletable.
+	 * @param string $reason One of protected|dropin|bad_path|unwritable|unreadable|undeletable.
 	 */
 	private static function skip( array &$state, $reason ) {
 		if ( ! isset( $state['skipped_reasons'][ $reason ] ) ) {

@@ -89,6 +89,10 @@ class Post_Restore {
 	 *                                 are only meaningful if it was).
 	 *     @type bool     $files       Whether files were restored.
 	 *     @type bool     $db_upgrade  Whether to run a pending schema upgrade.
+	 *     @type bool     $reactivated_self Whether this plugin was already put back
+	 *                                 into `active_plugins` earlier in the run (at
+	 *                                 the options-table swap), so the report says
+	 *                                 so even though this pass finds nothing to do.
 	 *     @type callable $log         Called with one line of plain text.
 	 * }
 	 * @return array
@@ -104,7 +108,7 @@ class Post_Restore {
 			'cache_dirs'        => 0,
 			'rewrite_flushed'   => false,
 			'deactivated'       => array(),
-			'reactivated_self'  => false,
+			'reactivated_self'  => ! empty( $opts['reactivated_self'] ),
 			'theme_reset'       => '',
 			'upload_path_reset' => false,
 			'db_upgrade'        => '',
@@ -228,7 +232,9 @@ class Post_Restore {
 	 * can restore, repair or report on the site — and the agency's next move would
 	 * have to be an FTP login. `File_Restorer` already refuses to overwrite our
 	 * own directory for exactly this reason; this is the database half of that
-	 * decision.
+	 * decision. The re-add itself lives in `reactivate_self()`, because by the
+	 * time this runs it has normally already happened — see there for why the
+	 * end of the restore is too late.
 	 *
 	 * @param array    $report Report, by reference.
 	 * @param callable $log    Logger, or null.
@@ -254,23 +260,68 @@ class Post_Restore {
 			$report['deactivated'][] = $plugin;
 		}
 
-		$self = defined( 'BULW_PLUGIN_BASENAME' ) ? BULW_PLUGIN_BASENAME : plugin_basename( BULW_PLUGIN_FILE );
-		if ( $self && ! in_array( $self, $kept, true ) && file_exists( WP_PLUGIN_DIR . '/' . $self ) ) {
-			$kept[]                     = $self;
-			$report['reactivated_self'] = true;
-		}
-
 		if ( $kept !== $active ) {
 			update_option( 'active_plugins', array_values( $kept ) );
-			if ( $log ) {
-				if ( $report['deactivated'] ) {
-					call_user_func( $log, sprintf( 'Deactivated %d plugin(s) the restored database names but this site no longer has: %s.', count( $report['deactivated'] ), implode( ', ', array_slice( $report['deactivated'], 0, 10 ) ) ) );
-				}
-				if ( $report['reactivated_self'] ) {
-					call_user_func( $log, 'Re-activated the maintenance plugin: the restored database predates it, and without it this site could not be managed.' );
-				}
+			if ( $log && $report['deactivated'] ) {
+				call_user_func( $log, sprintf( 'Deactivated %d plugin(s) the restored database names but this site no longer has: %s.', count( $report['deactivated'] ), implode( ', ', array_slice( $report['deactivated'], 0, 10 ) ) ) );
 			}
 		}
+
+		// The backstop. Normally a no-op, because the swap callback already
+		// did this in the tick that replaced the options table.
+		if ( self::reactivate_self( $log ) ) {
+			$report['reactivated_self'] = true;
+		}
+	}
+
+	/**
+	 * Make sure this plugin is in `active_plugins`, and say whether it had to be
+	 * put back.
+	 *
+	 * **This runs the instant the restored options table is swapped in, not at
+	 * the end of the restore, and the difference is whether the restore finishes
+	 * at all.** A restore is a job spread across wp-cron ticks, and every tick is
+	 * a fresh request that loads its plugins from `active_plugins`. From the swap
+	 * onward that row is the backup's, and a backup taken before this plugin was
+	 * installed (or on a site that never had it) does not name it — so the next
+	 * tick loads WordPress without the plugin, the resumption event fires with no
+	 * callback behind it, and the run stalls with the live tables half old and
+	 * half new until the hub gives up on it. `Post_Restore::run()` would have
+	 * fixed the row, but it runs at the end of the job, and the job never gets
+	 * there. `Restore_Manager` therefore calls this from the importer's
+	 * `on_options_table` callback, right after `Restore_Status::after_options_swap()`
+	 * has dropped every cache (the row read here must be the restored one) and
+	 * next to `Identity::reapply()`, which is the same decision one row over.
+	 * `fix_active_plugins()` calls it again at the end as a backstop; it is
+	 * idempotent and cheap.
+	 *
+	 * Only a plugin whose files exist is put back: activating a path that is not
+	 * on disk would make WordPress deactivate it again on the next admin load,
+	 * and would be a lie about what this site runs.
+	 *
+	 * @param callable|null $log Called with one line of plain text.
+	 * @return bool Whether the row had to be changed.
+	 */
+	public static function reactivate_self( $log = null ) {
+		$self = defined( 'BULW_PLUGIN_BASENAME' ) ? BULW_PLUGIN_BASENAME : plugin_basename( BULW_PLUGIN_FILE );
+		if ( ! $self || ! file_exists( WP_PLUGIN_DIR . '/' . $self ) ) {
+			return false;
+		}
+
+		$active = get_option( 'active_plugins' );
+		if ( ! is_array( $active ) ) {
+			$active = array();
+		}
+		if ( in_array( $self, $active, true ) ) {
+			return false;
+		}
+
+		$active[] = $self;
+		update_option( 'active_plugins', array_values( $active ) );
+		if ( $log ) {
+			call_user_func( $log, 'Re-activated the maintenance plugin: the restored database predates it, and without it this site could not be managed.' );
+		}
+		return true;
 	}
 
 	/**

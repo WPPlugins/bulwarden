@@ -604,8 +604,24 @@ class Restore_Manager {
 					'on_options_table' => static function () use ( &$report, $work, $log ) {
 						Restore_Status::after_options_swap();
 						Restore_Status::log( 'Options table swapped in; this restore\'s own state was put back so the next tick can find it.' );
+						$changed = false;
 						if ( ! isset( $report['identity'] ) ) {
 							$report['identity'] = Identity::reapply( $work, $log );
+							$changed            = true;
+						}
+						// `active_plugins` is the backup's from this instant too.
+						// If it does not name this plugin, the next tick loads
+						// WordPress without the code that resumes the restore —
+						// so this cannot wait for Post_Restore at the end of
+						// the job. See Post_Restore::reactivate_self().
+						if ( Post_Restore::reactivate_self( $log ) ) {
+							$report['post'] = array_merge(
+								isset( $report['post'] ) && is_array( $report['post'] ) ? $report['post'] : array(),
+								array( 'reactivated_self' => true )
+							);
+							$changed        = true;
+						}
+						if ( $changed ) {
 							Restore_Status::update( array( 'report' => $report ) );
 						}
 					},
@@ -769,9 +785,12 @@ class Restore_Manager {
 
 		$report['post']        = Post_Restore::run(
 			array(
-				'database' => true,
-				'files'    => $do_files,
-				'log'      => $log,
+				'database'         => true,
+				'files'            => $do_files,
+				'log'              => $log,
+				// Put back at the options-table swap, ticks ago; the final
+				// report still has to say so.
+				'reactivated_self' => ! empty( $report['post']['reactivated_self'] ),
 			)
 		);
 		$report['maintenance'] = \JGMaintenance\Client\Maintenance_State::collect();
