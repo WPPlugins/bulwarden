@@ -204,6 +204,9 @@ class File_Restorer {
 
 		try {
 			$total = $zip->numFiles;
+			if ( ! $state['entries'] ) {
+				$state['entries'] = self::count_entries( $zip, $total );
+			}
 
 			for ( $i = $state['index']; $i < $total; $i++ ) {
 				$state['index'] = $i;
@@ -217,6 +220,15 @@ class File_Restorer {
 				if ( '' === $raw || '/' === substr( $raw, -1 ) ) {
 					continue; // directory entry.
 				}
+
+				// Counted here rather than at the writes below, so that every
+				// entry this pass considered lands in exactly one of `written`
+				// and `skipped` and the three figures add up on the page. A
+				// numerator that counted only what was written would sit
+				// permanently short of its own denominator, with the difference
+				// — this plugin's own directory, wp-config.php, the drop-ins —
+				// explained nowhere.
+				++$state['seen'];
 
 				$relative = self::safe_relative_path( $raw );
 				if ( false === $relative ) {
@@ -273,7 +285,7 @@ class File_Restorer {
 
 				if ( 0 === $state['written'] % self::PROGRESS_EVERY ) {
 					if ( $on_progress ) {
-						call_user_func( $on_progress, $state, self::stats( $state, $total ) );
+						call_user_func( $on_progress, $state, self::stats( $state ) );
 					}
 					if ( $should_pause && call_user_func( $should_pause ) ) {
 						++$state['index']; // this entry is done; resume at the next.
@@ -392,7 +404,7 @@ class File_Restorer {
 
 				if ( 0 === $state['deleted'] % self::PROGRESS_EVERY && $state['deleted'] > 0 ) {
 					if ( $on_progress ) {
-						call_user_func( $on_progress, $state, self::stats( $state, 0 ) );
+						call_user_func( $on_progress, $state, self::stats( $state ) );
 					}
 					if ( $should_pause && call_user_func( $should_pause ) ) {
 						// Resumes by re-walking this root: deletion is
@@ -505,6 +517,8 @@ class File_Restorer {
 	private static function restore_state( array $cursor, $mode ) {
 		$state = array(
 			'index'           => 0,
+			'entries'         => 0,
+			'seen'            => 0,
 			'written'         => 0,
 			'deleted'         => 0,
 			'freed'           => 0,
@@ -516,7 +530,7 @@ class File_Restorer {
 			'mode'            => $mode,
 		);
 
-		foreach ( array( 'index', 'written', 'deleted', 'freed', 'outside_root' ) as $key ) {
+		foreach ( array( 'index', 'entries', 'seen', 'written', 'deleted', 'freed', 'outside_root' ) as $key ) {
 			if ( isset( $cursor[ $key ] ) ) {
 				$state[ $key ] = (int) $cursor[ $key ];
 			}
@@ -534,18 +548,52 @@ class File_Restorer {
 	}
 
 	/**
+	 * How many files the archive actually holds.
+	 *
+	 * The denominator of the progress bar, and deliberately not `numFiles`:
+	 * that counts `manifest.json` and `database.sql` alongside the files, so a
+	 * finished restore ended at "93,680 of 93,680 files" having written a number
+	 * that could not reach it. Walked once and then carried in the cursor, so a
+	 * restore spanning twenty ticks counts the names once.
+	 *
+	 * @param ZipArchive $zip   Open archive.
+	 * @param int        $total Entry count (`numFiles`).
+	 * @return int
+	 */
+	private static function count_entries( ZipArchive $zip, $total ) {
+		$entries = 0;
+		for ( $i = 0; $i < $total; $i++ ) {
+			$name = $zip->getNameIndex( $i );
+			if ( false === $name || 0 !== strpos( $name, 'files/' ) ) {
+				continue;
+			}
+			if ( strlen( $name ) <= strlen( 'files/' ) || '/' === substr( $name, -1 ) ) {
+				continue;
+			}
+			++$entries;
+		}
+		return $entries;
+	}
+
+	/**
 	 * Progress figures for the caller's log/UI.
 	 *
+	 * `seen` is the position and `entries` the denominator, and `written` plus
+	 * `skipped` is `seen` exactly, at every moment of the pass — every entry
+	 * behind the position was one or the other. `deleted` is the odd one out and
+	 * belongs to the prune, which walks the live tree rather than the archive
+	 * and so moves alone, with `seen` already at `entries`.
+	 *
 	 * @param array $state State.
-	 * @param int   $total Archive entry count (0 when not meaningful).
 	 * @return array
 	 */
-	private static function stats( array $state, $total ) {
+	private static function stats( array $state ) {
 		return array(
 			'written' => $state['written'],
+			'skipped' => array_sum( $state['skipped_reasons'] ),
 			'deleted' => $state['deleted'],
-			'index'   => $state['index'],
-			'total'   => (int) $total,
+			'seen'    => $state['seen'],
+			'entries' => $state['entries'],
 		);
 	}
 
@@ -556,21 +604,28 @@ class File_Restorer {
 	 * documented; the old database-only branch reported `restored`, which no
 	 * template ever managed to display.
 	 *
+	 * **It carries `stats()` as well, and that is the half that was missing.**
+	 * A pass reports its position through `on_progress` while it runs, but it
+	 * pauses and finishes by *returning*, and this array carried no position at
+	 * all — so `Restore_Manager` read one of 0 from it and the step's last word
+	 * on itself, the one the hub renders for ever afterwards, was "0 of 93,680
+	 * files · 0%" over a step that had just written all of them.
+	 *
 	 * @param array $state State.
 	 * @param bool  $done  Whether the whole pass completed.
 	 * @return array
 	 */
 	private static function report( array $state, $done ) {
-		return array(
-			'done'            => (bool) $done,
-			'cursor'          => $state,
-			'mode'            => $state['mode'],
-			'written'         => $state['written'],
-			'skipped'         => array_sum( $state['skipped_reasons'] ),
-			'skipped_reasons' => $state['skipped_reasons'],
-			'deleted'         => $state['deleted'],
-			'freed'           => $state['freed'],
-			'outside_root'    => $state['outside_root'],
+		return array_merge(
+			self::stats( $state ),
+			array(
+				'done'            => (bool) $done,
+				'cursor'          => $state,
+				'mode'            => $state['mode'],
+				'skipped_reasons' => $state['skipped_reasons'],
+				'freed'           => $state['freed'],
+				'outside_root'    => $state['outside_root'],
+			)
 		);
 	}
 }

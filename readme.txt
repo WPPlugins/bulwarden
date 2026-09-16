@@ -4,7 +4,7 @@ Tags: maintenance, security, backup, malware, monitoring
 Requires at least: 6.0
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.28.0
+Stable tag: 1.28.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -465,6 +465,31 @@ re-pair the site with your hub after updating, and re-enter the backup
 passphrase. Existing backups still need the old passphrase to decrypt.
 
 == Changelog ==
+
+= 1.28.2 =
+* Fix: **the progress of a file restore is now reported correctly when it
+  finishes.** The step that writes a backup's files back ended by reporting
+  that it had written none of them &mdash; a completed restore showed
+  "0 of 93,680 files, 0%" beside a count of the files it had just written.
+  The two figures were also counted differently: the total included the
+  backup's database dump and its description alongside the files, so it could
+  never be reached however many files were restored. It now counts the
+  backup's files, and every one of them is reported either as written or as
+  deliberately left alone &mdash; this site's own wp-config.php, Bulwarden
+  itself, and WordPress' drop-ins are never overwritten, and your hub now says
+  so instead of leaving the difference unexplained.
+
+= 1.28.1 =
+* Fix: **a restore no longer spends most of its time waiting to be asked to
+  carry on.** A restore runs in rounds, and at the end of each one the plugin
+  asked WordPress' scheduler to come straight back for the next — except that
+  the request was made from inside the scheduler, which refuses it. So the work
+  only continued when a visitor happened to arrive, or after a three-minute
+  safety timer, and on a quiet site — which is most sites being restored — a
+  restore took hours of waiting for minutes of work. On sites where WordPress'
+  own scheduler is switched off in favour of a real cron job, which is the
+  usual advice for a site that matters, nothing continued the restore at all
+  between those cron runs. Each round now asks for the next one directly.
 
 = 1.28.0 =
 * New: **a banner on a site that has the plugin but is not connected to

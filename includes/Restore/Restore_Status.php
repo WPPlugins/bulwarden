@@ -65,10 +65,14 @@ class Restore_Status {
 	 * Seconds of wall clock one tick may use before it saves its cursor and
 	 * hands over to the next one.
 	 *
-	 * Above `WP_CRON_LOCK_TIMEOUT` (60s) on purpose: `spawn_cron()` refuses to
-	 * fire again inside that window, so a shorter budget would pause and then
-	 * wait for a passing visitor to advance the job. A host that kills us before
-	 * we reach this is exactly the case the watchdog covers.
+	 * Above `WP_CRON_LOCK_TIMEOUT` (60s) on purpose: a cron lock younger than
+	 * that refuses a new spawn, so a shorter budget used to pause and then wait
+	 * for a passing visitor to advance the job. `Restore_Manager::kick_cron()`
+	 * now also treats a lock this tick inherited as its own, so a budget set
+	 * short with `BULW_RESTORE_TICK_BUDGET` is no longer the trap it was — this
+	 * default keeps the margin anyway, because it is also what stops a tick
+	 * costing more in overhead than it spends on work. A host that kills us
+	 * before we reach it is exactly the case the watchdog covers.
 	 */
 	const TICK_BUDGET = 90;
 
@@ -274,6 +278,20 @@ class Restore_Status {
 	}
 
 	/**
+	 * Microtime this tick began, or 0.0 outside one.
+	 *
+	 * Read by `Restore_Manager::kick_cron()`, which uses it to tell the
+	 * `doing_cron` lock this tick inherited from the `wp-cron.php` run it is
+	 * executing inside — replaceable, whatever its age — from one another
+	 * process took while this tick was working, which is not.
+	 *
+	 * @return float
+	 */
+	public static function tick_started() {
+		return self::$tick_started;
+	}
+
+	/**
 	 * Whether this tick has used its wall-clock budget and should save its
 	 * cursor and hand over.
 	 *
@@ -393,10 +411,11 @@ class Restore_Status {
 
 		foreach ( $fields as $key => $value ) {
 			// A phase that reports no total must never erase one already
-			// recorded. `File_Restorer`'s delete pass reports an entry count of
-			// 0 — it is walking the live tree, not the archive — and a bar that
-			// dropped back to "we cannot tell" half way through a step would
-			// read as the step going backwards.
+			// recorded. `Url_Rewriter`'s final report carries its counters but
+			// not the table count they are out of — it was recorded when the
+			// step began and has not changed since — and a bar that dropped back
+			// to "we cannot tell" as a step closed would read as the step going
+			// backwards.
 			if ( 'total' === $key && ! (int) $value && (int) $entry['total'] ) {
 				continue;
 			}

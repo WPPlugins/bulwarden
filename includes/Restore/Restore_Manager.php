@@ -347,8 +347,126 @@ class Restore_Manager {
 		self::release_lease();
 
 		if ( $paused && ! $failed ) {
-			spawn_cron();
+			self::kick_cron();
 		}
+	}
+
+	/**
+	 * Ask wp-cron to come straight back for the next tick.
+	 *
+	 * **`spawn_cron()` cannot do this from here, which is the whole reason this
+	 * exists.** Core's first line is
+	 * `if ( defined( 'DOING_CRON' ) || isset( $_GET['doing_wp_cron'] ) ) return false;`
+	 * — and a tick of a restore is by definition running inside `wp-cron.php`,
+	 * so the nudge this method replaces returned false before it looked at
+	 * anything. What actually advanced a paused restore was the 180-second
+	 * watchdog, or a passing visitor, which on the quiet site a restore is
+	 * usually aimed at is nobody: a run made of twenty ninety-second ticks spent
+	 * most of its wall clock waiting to be asked again. `TICK_BUDGET`'s docblock
+	 * has always assumed this worked.
+	 *
+	 * That guard is about *re-entrancy*, not about us: it stops a cron run
+	 * spawning itself for ever. Here the successor is asked for exactly once, by
+	 * a tick that has spent a full budget doing real work and has already saved
+	 * its cursor, so the loop it prevents cannot form — and `acquire_lease()` is
+	 * what stops two ticks overlapping if it somehow did.
+	 *
+	 * **It is also the entire fix for a `DISABLE_WP_CRON` site**, where
+	 * `_wp_cron()` returns before spawning on every request there is, so neither
+	 * visitor traffic nor the hub's own signed polling advances anything and the
+	 * restore moves only when the host's external cron job comes round — if one
+	 * was ever set up. Requesting `wp-cron.php` directly still runs due events
+	 * there, which is exactly what that external job does.
+	 *
+	 * Core's lock rules are kept, with one addition: a `doing_cron` lock that
+	 * predates this tick is *ours* — the `wp-cron.php` run this handler is
+	 * executing inside took it, at its request start — and may be replaced
+	 * whatever its age. Without that the throttle would only ever clear because
+	 * `TICK_BUDGET` (90s) outlasts `WP_CRON_LOCK_TIMEOUT` (60s), and a lab site
+	 * running with `BULW_RESTORE_TICK_BUDGET` set short — the one place
+	 * resumption is exercised on purpose — would fall back to the watchdog after
+	 * every tick. A lock somebody else took *after* this tick began is left
+	 * alone: another cron run is live right now, and a second one racing it is
+	 * neither needed nor polite.
+	 *
+	 * **The address comes from `report.destination`, never from `site_url()`**,
+	 * and that is 1.27.2's rule one call site further on: `siteurl` is a row in
+	 * the options table, so from the import's swap onward the wrapper answers
+	 * with the *backup's* address — and a loopback sent there would be a request
+	 * to somebody else's WordPress, while this restore sat waiting for the
+	 * watchdog it could have skipped. The recording is made at pre-flight and
+	 * persisted before any phase that can pause, so every tick that reaches this
+	 * has one; a status without one is not guessed at, it simply does not kick.
+	 *
+	 * Called after the `finally` above has lifted maintenance mode, or core's
+	 * 503 splash answers the loopback instead of WordPress (the 1.27.3 wedge).
+	 *
+	 * @return bool Whether a successor was asked for. A refusal is not a
+	 *              failure: the watchdog is armed behind this either way.
+	 */
+	private static function kick_cron() {
+		$base = self::recorded_site_url();
+		if ( '' === $base ) {
+			return false;
+		}
+
+		$now  = microtime( true );
+		$lock = (float) get_transient( 'doing_cron' );
+		if ( $lock > $now + 10 * MINUTE_IN_SECONDS ) {
+			$lock = 0; // Core's own guard against a lock written by a skewed clock.
+		}
+
+		$started = Restore_Status::tick_started();
+		$ours    = $started > 0 && $lock <= $started;
+		if ( ! $ours && $lock + WP_CRON_LOCK_TIMEOUT > $now ) {
+			return false;
+		}
+
+		$key = sprintf( '%.22F', $now );
+		set_transient( 'doing_cron', $key );
+
+		$url = add_query_arg( 'doing_wp_cron', $key, $base . '/wp-cron.php' );
+
+		// Filtered exactly as core filters it, and passing the lock we just took
+		// exactly as core passes it: a host that routes its cron requests
+		// somewhere else has this one hook for it, and a request that arrived
+		// without the key would be refused by `wp-cron.php`'s own lock check.
+		$request = apply_filters(
+			'cron_request', // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- core's own cron hook, re-applied here so a host that redirects its cron requests is still obeyed; not a hook this plugin defines.
+			array(
+				'url'  => $url,
+				'key'  => $key,
+				'args' => array(
+					'timeout'   => 0.01,
+					'blocking'  => false,
+					/** This filter is documented in wp-includes/class-wp-http-streams.php */
+					'sslverify' => apply_filters( 'https_local_ssl_verify', false, $url ), // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- core's, for the same reason.
+				),
+			),
+			$key
+		);
+
+		wp_remote_post( $request['url'], $request['args'] );
+		return true;
+	}
+
+	/**
+	 * This install's own `siteurl`, as it was before the import could replace
+	 * it — `own_addresses()`' recording, read back off the status row.
+	 *
+	 * `Restore_Status::after_options_swap()` is what carries the report across
+	 * the swap, so this answers the same thing on either side of it. Returns ''
+	 * when there is nothing recorded, which is the answer for a restore that
+	 * has not reached pre-flight and for a status written by an older release.
+	 *
+	 * @return string Address with no trailing slash, or ''.
+	 */
+	private static function recorded_site_url() {
+		$status = Restore_Status::get();
+		if ( ! is_array( $status ) || ! isset( $status['report']['destination']['site'] ) ) {
+			return '';
+		}
+		return untrailingslashit( (string) $status['report']['destination']['site'] );
 	}
 
 	/**
@@ -910,19 +1028,30 @@ class Restore_Manager {
 	/**
 	 * The file restorer's figures as a progress entry.
 	 *
-	 * `total` is the archive's entry count, which the delete pass reports as 0
-	 * because it is walking the live tree instead — `Restore_Status` keeps the
-	 * total it already has rather than letting it fall back to unknown.
+	 * Takes either the per-tick `stats()` or the final report, exactly as
+	 * `db_progress()` does — both carry the same five keys, which is what makes
+	 * one reader enough and what stopped a finished step reporting itself at
+	 * zero.
+	 *
+	 * **The three counters are one arithmetic, and the page is where that
+	 * shows.** `done` counts the archive entries this pass has considered, so
+	 * `written` plus `skipped` is `done` and every file the restore declined to
+	 * write — this plugin's own directory, `wp-config.php`, the drop-ins — is
+	 * accounted for beside the ones it wrote instead of being an unexplained
+	 * shortfall. `deleted` belongs to the prune, which walks the live tree
+	 * rather than the archive and therefore moves with `done` already at
+	 * `total`.
 	 *
 	 * @param array $stats File restorer stats or report.
 	 * @return array
 	 */
 	private static function files_progress( array $stats ) {
 		return array(
-			'done'   => isset( $stats['index'] ) ? (int) $stats['index'] : 0,
-			'total'  => isset( $stats['total'] ) ? (int) $stats['total'] : 0,
+			'done'   => isset( $stats['seen'] ) ? (int) $stats['seen'] : 0,
+			'total'  => isset( $stats['entries'] ) ? (int) $stats['entries'] : 0,
 			'detail' => array(
 				'written' => isset( $stats['written'] ) ? (int) $stats['written'] : 0,
+				'skipped' => isset( $stats['skipped'] ) ? (int) $stats['skipped'] : 0,
 				'deleted' => isset( $stats['deleted'] ) ? (int) $stats['deleted'] : 0,
 			),
 		);
