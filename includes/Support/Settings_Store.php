@@ -34,12 +34,17 @@ class Settings_Store {
 	public static function defaults() {
 		return array(
 			'client'  => array(
-				'api_key'   => '',          // Public identifier.
-				'secret'    => '',          // Shared HMAC secret (lives only here and in the hub).
-				'connected' => false,
+				'api_key'           => '',          // Public identifier.
+				'secret'            => '',          // Shared HMAC secret (lives only here and in the hub).
+				'connected'         => false,
 				// Hub base URL, learned from the branding the hub pushes on connect.
 				// Used only to start a site-initiated backup; empty until paired.
-				'hub_url'   => '',
+				'hub_url'           => '',
+				// Whether the hub may mint a one-click administrator sign-in link
+				// (Client\Hub_Login). On by default: a paired hub already updates
+				// and restores this site, and absence must not kill the feature
+				// for every site paired before the switch existed.
+				'hub_login_enabled' => true,
 			),
 			'backup'  => array(
 				// Passphrase used to encrypt backups. Lives ONLY here (the hub

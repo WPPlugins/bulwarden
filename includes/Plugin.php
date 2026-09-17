@@ -11,6 +11,7 @@ use JGMaintenance\Admin\Connect_Notice;
 use JGMaintenance\Admin\Settings;
 use JGMaintenance\Admin\Support_Card;
 use JGMaintenance\Backup\Backup_Manager;
+use JGMaintenance\Client\Hub_Login;
 use JGMaintenance\Client\Mail_Monitor;
 use JGMaintenance\Client\RestController;
 use JGMaintenance\Restore\Restore_Manager;
@@ -87,6 +88,10 @@ final class Plugin {
 		// plugin's own screen on.
 		$this->safe_init( Connect_Notice::class );
 		$this->safe_init( RestController::class );
+
+		// One-click sign-in from the hub (1.29.0): the consumer of a minted link
+		// runs on `init` at priority 1. Hook-only and static, like Install_Watch.
+		Hub_Login::init();
 
 		// Background backup runner (scheduled from the /backup REST trigger).
 		add_action( Backup_Manager::CRON_HOOK, array( Backup_Manager::class, 'run' ), 10, 3 );

@@ -17,6 +17,7 @@
  *   POST /file      the current contents of one file the last scan flagged
  *   POST /residue   list, or delete, the leftovers of old backups and restores
  *   POST /trace     render one of this site's own pages and attribute every byte
+ *   POST /login     mint a single-use administrator sign-in link for the hub
  *
  * @package JGMaintenance
  */
@@ -324,6 +325,27 @@ class RestController {
 						// /residue: altering a path changes which page is
 						// rendered. Trace_Manager::validate_path() refuses
 						// anything it would have had to change.
+					),
+				),
+			)
+		);
+
+		// A single-use sign-in link for an administrator, minted on request
+		// (Hub_Login). POST because minting is a side effect — a token is
+		// written — and so the optional user name travels inside the HMAC.
+		register_rest_route(
+			BULW_REST_NAMESPACE,
+			'/login',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'callback'            => array( $this, 'login' ),
+				'permission_callback' => $guard,
+				'args'                => array(
+					'user_login' => array(
+						'required'          => false,
+						'type'              => 'string',
+						'default'           => '',
+						'sanitize_callback' => 'sanitize_user',
 					),
 				),
 			)
@@ -843,6 +865,25 @@ class RestController {
 				'path'   => $path,
 			)
 		);
+		return new WP_REST_Response( $result );
+	}
+
+	/**
+	 * POST /login — a single-use administrator sign-in link.
+	 *
+	 * The link works once, for sixty seconds, for the named (or the oldest)
+	 * administrator, and only while the site owner's switch is on. Refused with
+	 * 403 when it is off — a status the hub reads as "switched off on the site",
+	 * distinct from the 404 an older plugin answers.
+	 *
+	 * @param WP_REST_Request $request Incoming request.
+	 * @return WP_REST_Response|\WP_Error
+	 */
+	public function login( WP_REST_Request $request ) {
+		$result = Hub_Login::mint( (string) $request->get_param( 'user_login' ) );
+		if ( is_wp_error( $result ) ) {
+			return $result;
+		}
 		return new WP_REST_Response( $result );
 	}
 

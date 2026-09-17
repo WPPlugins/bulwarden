@@ -4,7 +4,7 @@ Tags: maintenance, security, backup, malware, monitoring
 Requires at least: 6.0
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.28.2
+Stable tag: 1.29.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -465,6 +465,19 @@ re-pair the site with your hub after updating, and re-enter the backup
 passphrase. Existing backups still need the old passphrase to decrypt.
 
 == Changelog ==
+
+= 1.29.1 =
+* Maintenance: coding-standard clean-up in the one-click sign-in code and
+  the settings defaults. No behaviour changes.
+
+= 1.29.0 =
+* New: **one-click sign-in from your maintenance provider.** Your provider can
+  open this site's admin as an administrator without a password, over the same
+  signed connection it already uses to update and back up the site. Each
+  sign-in uses a link that works exactly once, for one minute, for one named
+  administrator, and is written to the activity log with the account it used.
+  A switch on the Bulwarden screen, beside the credentials, turns it off — and
+  turning it off closes the route, not only the button.
 
 = 1.28.2 =
 * Fix: **the progress of a file restore is now reported correctly when it

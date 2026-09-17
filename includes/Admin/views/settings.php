@@ -918,6 +918,28 @@ $severity_labels = array(
 						</div>
 					</details>
 
+					<?php
+					/*
+					 * One-click sign-in. Beside the credentials because it is the same
+					 * trust: the provider that holds the secret may already update and
+					 * restore this site, and this decides whether it may also open
+					 * wp-admin as an administrator without a password.
+					 */
+					?>
+					<form method="post" action="<?php echo esc_url( $action_url ); ?>" class="bulw-field bulw-field--stacked" id="bulw-login-form">
+						<input type="hidden" name="action" value="bulw_save_login" />
+						<?php wp_nonce_field( 'bulw_save_login' ); ?>
+						<label class="bulw-field__label" for="bulw-login-enabled"><?php esc_html_e( 'One-click sign-in', 'bulwarden' ); ?></label>
+						<div class="bulw-field__control">
+							<label>
+								<input type="checkbox" id="bulw-login-enabled" name="hub_login_enabled" value="1" <?php checked( \JGMaintenance\Client\Hub_Login::is_enabled() ); ?> />
+								<?php esc_html_e( 'Let your provider open this site’s admin as an administrator with one click', 'bulwarden' ); ?>
+							</label>
+							<p class="bulw-help"><?php esc_html_e( 'Each sign-in uses a link that works once, for one minute, and is written to the activity log below with the account it used. Untick to require a password like anyone else.', 'bulwarden' ); ?></p>
+							<button type="submit" class="button"><?php esc_html_e( 'Save', 'bulwarden' ); ?></button>
+						</div>
+					</form>
+
 					<div class="bulw-danger">
 						<p class="bulw-danger__text"><?php esc_html_e( 'Regenerating issues a new key and secret. Anyone holding the old pair — including your provider — is disconnected until you hand over the new connect string.', 'bulwarden' ); ?></p>
 						<form id="bulw-regen-keys-form" method="post" action="<?php echo esc_url( $action_url ); ?>">

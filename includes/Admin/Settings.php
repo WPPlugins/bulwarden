@@ -65,6 +65,7 @@ class Settings {
 		add_action( 'admin_post_bulw_backup_now', array( $this, 'backup_now' ) );
 		add_action( 'admin_post_bulw_cancel_backup', array( $this, 'cancel_backup' ) );
 		add_action( 'admin_post_bulw_scan_now', array( $this, 'scan_now' ) );
+		add_action( 'admin_post_bulw_save_login', array( $this, 'save_login' ) );
 		add_action( 'wp_ajax_bulw_backup_status', array( $this, 'ajax_backup_status' ) );
 		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_assets' ) );
 		add_filter( 'plugin_action_links_' . BULW_PLUGIN_BASENAME, array( $this, 'action_links' ) );
@@ -259,6 +260,7 @@ class Settings {
 			'scan_started'        => array( 'success', __( 'Malware scan started. It runs across several scheduled ticks and can take a while on a large site.', 'bulwarden' ) ),
 			'scan_start_failed'   => array( 'error', __( 'The scan could not be started. Check that this site is still connected to your provider, then try again.', 'bulwarden' ) ),
 			'regenerated'         => array( 'success', __( 'New credentials generated. Hand the new connect string to your provider — the old one no longer works.', 'bulwarden' ) ),
+			'login_saved'         => array( 'success', __( 'Sign-in setting saved.', 'bulwarden' ) ),
 		);
 
 		if ( isset( $notices[ $slug ] ) ) {
@@ -554,6 +556,24 @@ class Settings {
 		Audit_Log::record( Audit_Log::CREDENTIALS_REGENERATED );
 
 		$this->redirect( 'regenerated' );
+	}
+
+	/**
+	 * Save whether the provider may sign in with one click (Client\Hub_Login).
+	 */
+	public function save_login() {
+		$this->guard( 'bulw_save_login' );
+
+		// Nonce and capability verified in guard() above.
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing
+		$enabled = ! empty( $_POST['hub_login_enabled'] );
+		$was     = \JGMaintenance\Client\Hub_Login::is_enabled();
+		if ( $enabled !== $was ) {
+			Settings_Store::save( array( 'client' => array( 'hub_login_enabled' => $enabled ) ) );
+			Audit_Log::record( Audit_Log::LOGIN_SETTING_CHANGED, array( 'enabled' => $enabled ) );
+		}
+
+		$this->redirect( 'login_saved' );
 	}
 
 	/**

@@ -51,6 +51,10 @@ class Audit_Log {
 	const HELP_REQUEST_FAILED     = 'help.request_failed';
 	const INTRO_REQUESTED         = 'intro.requested';
 	const INTRO_REQUEST_FAILED    = 'intro.request_failed';
+	const LOGIN_MINTED            = 'login.minted';
+	const LOGIN_USED              = 'login.used';
+	const LOGIN_REFUSED           = 'login.refused';
+	const LOGIN_SETTING_CHANGED   = 'login.setting_changed';
 
 	/** Human-readable labels for the known actions. */
 	const LABELS = array(
@@ -82,6 +86,10 @@ class Audit_Log {
 		self::HELP_REQUEST_FAILED     => 'Could not send a help request',
 		self::INTRO_REQUESTED         => 'Asked Bulwarden for a maintenance provider',
 		self::INTRO_REQUEST_FAILED    => 'Could not reach Bulwarden to ask for a provider',
+		self::LOGIN_MINTED            => 'Issued a one-click sign-in link to the maintenance provider',
+		self::LOGIN_USED              => 'The maintenance provider signed in with a one-click link',
+		self::LOGIN_REFUSED           => 'Refused a one-click sign-in',
+		self::LOGIN_SETTING_CHANGED   => 'Changed whether the provider may sign in with one click',
 	);
 
 	/**
