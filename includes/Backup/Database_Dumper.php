@@ -622,7 +622,7 @@ class Database_Dumper {
 	 * `MAX_INSERT_BYTES`.
 	 *
 	 * Tuples are separated by ",\n" so a statement stays readable in a text
-	 * editor and diffable; no value can contain a raw newline (`_real_escape`
+	 * editor and diffable; no value can contain a raw newline (`escape_value()`
 	 * writes one as `\n`, and binary columns are hex), so the importer's ";\n"
 	 * framing is untouched. Every row of one SELECT has the same columns in the
 	 * same order, which is what lets one column list head the whole statement.
@@ -695,11 +695,46 @@ class Database_Dumper {
 				// the (safe, byte-free) empty quoted string.
 				$values[] = '' === $value ? "''" : '0x' . bin2hex( $value );
 			} else {
-				// $wpdb->_real_escape escapes via the live DB connection.
-				$values[] = "'" . $wpdb->_real_escape( $value ) . "'";
+				$values[] = "'" . self::escape_value( $value ) . "'";
 			}
 		}
 		return '(' . implode( ',', $values ) . ')';
+	}
+
+	/**
+	 * One value, escaped for a SQL literal that is written to a *file*.
+	 *
+	 * **`_real_escape()` alone is wrong here, and silently so.** It escapes via
+	 * the live connection and then ends with `add_placeholder_escape()`, which
+	 * replaces every literal `%` with a per-request token `{<64 hex>}`. That
+	 * token exists so `$wpdb->prepare()`'s output can survive `vsprintf()`, and
+	 * `wpdb::query()` strips it again with `remove_placeholder_escape()` in the
+	 * instant before the query is executed. A dump is never executed by
+	 * `wpdb::query()` — it is written to `database.sql`, encrypted, uploaded,
+	 * and replayed weeks later by `Restore\Database_Importer` — so nothing ever
+	 * strips it, and the token travels into the site as data.
+	 *
+	 * What that costs, before this was fixed: `50% off` came back as
+	 * `50{66 characters} off`, and any **serialized** value containing a `%`
+	 * came back structurally invalid, because the length prefix still described
+	 * the original string (`s:7:` in front of 74 bytes). `is_serialized()` goes
+	 * on saying yes, `unserialize()` fails, and `get_option()` answers `false`
+	 * — so a widget's configuration, a theme mod or a plugin's settings row is
+	 * simply gone, on a restore that reports success with nothing failed. The
+	 * corruption is written by the *producer*, so it is inside the blob and no
+	 * older backup of the same site is any cleaner.
+	 *
+	 * Removing the escape here is exactly what `wpdb::query()` does and puts the
+	 * byte back the way the database holds it. The token is an HMAC over a
+	 * per-request random salt, so real data cannot collide with it.
+	 *
+	 * @param string $value Raw column value.
+	 * @return string Escaped, with no placeholder token left in it.
+	 */
+	private static function escape_value( $value ) {
+		global $wpdb;
+
+		return $wpdb->remove_placeholder_escape( $wpdb->_real_escape( $value ) );
 	}
 
 	/**

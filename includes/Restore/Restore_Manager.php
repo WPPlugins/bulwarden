@@ -861,13 +861,16 @@ class Restore_Manager {
 				// Database-only. `written` (not `restored`) is the key the hub
 				// reads and the one `Restore.report` has always documented.
 				$report['files'] = array(
-					'written'         => 0,
-					'skipped'         => 0,
-					'skipped_reasons' => array(),
-					'deleted'         => 0,
-					'freed'           => 0,
-					'mode'            => 'none',
-					'scope'           => self::SCOPE_DATABASE,
+					'written'          => 0,
+					'skipped'          => 0,
+					// `(object)`, matching files_report() above: the same key
+					// must not be a JSON list here and a JSON object there.
+					'skipped_reasons'  => (object) array(),
+					'roots_not_pruned' => array(),
+					'deleted'          => 0,
+					'freed'            => 0,
+					'mode'             => 'none',
+					'scope'            => self::SCOPE_DATABASE,
 				);
 				Restore_Status::log( 'Database-only restore: every file on disk was left exactly as it was.' );
 				Restore_Status::skip_step( Restore_Status::STEP_FILES, Restore_Status::SKIP_DATABASE_ONLY );
@@ -1304,13 +1307,23 @@ class Restore_Manager {
 	 */
 	private static function files_report( array $result ) {
 		return array(
-			'written'         => (int) $result['written'],
-			'skipped'         => (int) $result['skipped'],
-			'skipped_reasons' => $result['skipped_reasons'],
-			'deleted'         => (int) $result['deleted'],
-			'freed'           => (int) $result['freed'],
-			'outside_root'    => (int) $result['outside_root'],
-			'mode'            => (string) $result['mode'],
+			'written'          => (int) $result['written'],
+			'skipped'          => (int) $result['skipped'],
+			// An *object* on the wire, always. PHP encodes an empty array as
+			// `[]` and a populated one as `{}`, so this key changed JSON type
+			// with its own contents — harmless for the hub, which checks before
+			// it indexes, and a trap for anything that does not.
+			'skipped_reasons'  => (object) $result['skipped_reasons'],
+			// Managed roots `replace` left alone because the backup holds
+			// nothing for them. Additive: an older hub ignores the key, and a
+			// merge restore sends an empty list.
+			'roots_not_pruned' => isset( $result['roots_not_pruned'] )
+				? array_values( (array) $result['roots_not_pruned'] )
+				: array(),
+			'deleted'          => (int) $result['deleted'],
+			'freed'            => (int) $result['freed'],
+			'outside_root'     => (int) $result['outside_root'],
+			'mode'             => (string) $result['mode'],
 		);
 	}
 

@@ -4,7 +4,7 @@ Tags: maintenance, security, backup, malware, monitoring
 Requires at least: 6.0
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.29.1
+Stable tag: 1.29.3
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -465,6 +465,49 @@ re-pair the site with your hub after updating, and re-enter the backup
 passphrase. Existing backups still need the old passphrase to decrypt.
 
 == Changelog ==
+
+= 1.29.3 =
+* Fix: **a restore that could not write some files still reported a clean
+  finish.** A folder the web server had lost write access to meant dozens or
+  hundreds of files quietly not restored, under a green "Finished" badge. The
+  files it deliberately leaves alone — your `wp-config.php`, the maintenance
+  plugin itself, WordPress' drop-ins — still count as a clean restore, as they
+  should; the ones it tried and failed to write now say so.
+* Fix: **"remove files the backup does not contain" now says which folder it
+  could not clean out.** It deliberately never empties a folder your backup has
+  nothing for — otherwise a backup taken without your plugins folder would
+  delete every plugin on the site — but it only mentioned that in the run log.
+  Since this is the option you would use to clear out a hack, and must-use
+  plugins are where one usually hides, the restore now names the folder it
+  skipped where you will see it.
+* Fix: **a file that is a shortcut (symlink) is now listed when a backup skips
+  it.** Backups never follow shortcuts, which is correct, and skipped folders
+  were already listed; skipped *files* were not — so a site whose uploads or
+  configuration files are linked in from elsewhere had them missing from the
+  backup with nothing saying so.
+* Fix: a backup that failed to download during a restore reported the raw
+  network error. It now says the backup could not be fetched and that nothing
+  on the site was changed, with the technical detail after it.
+
+= 1.29.2 =
+* Fix: **a backup corrupted every percent sign in your site's content and
+  settings, and a restore put the corruption back.** Each `%` was written into
+  the backup as a 66-character marker, so prices like "50% off", CSS widths and
+  percent-encoded links came back mangled — and any stored setting that
+  contained one (widget configuration, theme options, many plugins' settings)
+  became unreadable and was silently lost, on a restore that reported success.
+  Backups taken from this release on are correct; ones taken before it still
+  carry the fault.
+* Fix: **a restore could stop part-way through the database and leave the site
+  half-restored.** A table whose full name was 52 to 55 characters long could
+  not be swapped into place, which ended the restore with some tables replaced
+  and the rest not. It mostly affected sites with a custom table prefix and
+  WooCommerce installed. Such a table is now restored directly and named in the
+  report, as three other cases already were.
+* Fix: asking a site to restore while it was already busy with a backup or
+  restore raised a PHP fatal error instead of politely declining, so the site
+  logged a critical error and your maintenance provider was told the site had
+  broken rather than that it was busy.
 
 = 1.29.1 =
 * Maintenance: coding-standard clean-up in the one-click sign-in code and

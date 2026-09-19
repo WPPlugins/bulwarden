@@ -35,6 +35,7 @@ use JGMaintenance\Scan\Scan_Store;
 use JGMaintenance\Support\Residue_Scanner;
 use JGMaintenance\Support\Settings_Store;
 use JGMaintenance\Trace\Trace_Manager;
+use WP_Error;
 use WP_REST_Request;
 use WP_REST_Response;
 use WP_REST_Server;

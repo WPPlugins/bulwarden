@@ -46,13 +46,34 @@ class Downloader {
 		);
 
 		if ( is_wp_error( $response ) ) {
-			$error = $response->get_error_message();
+			// **Said, not reprinted.** This message is what the hub records as
+			// the restore's error and what an agency reads on the restore page,
+			// and what `wp_remote_get()` hands back for a transfer that died is
+			// the transport's own words — `cURL error 18: end of response with
+			// 200000 bytes missing`, `cURL error 28: Operation timed out`. Each
+			// is exact and none of them says the thing the reader needs, which
+			// is that *the backup did not arrive* and that nothing on this site
+			// has been touched. The underlying text is kept after the colon,
+			// because two downloads that both failed are told apart by nothing
+			// else. Same division the hub already makes in
+			// `restores._poll_error`: name the failure, keep the detail behind
+			// it.
+			$error = sprintf(
+				'The backup could not be downloaded from the hub, so nothing on this site was changed: %s',
+				$response->get_error_message()
+			);
+			if ( is_file( $dest ) ) {
+				@unlink( $dest ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.unlink_unlink
+			}
 			return false;
 		}
 
 		$code = (int) wp_remote_retrieve_response_code( $response );
 		if ( $code < 200 || $code >= 300 ) {
-			$error = sprintf( 'HTTP %d while downloading the backup.', $code );
+			$error = sprintf(
+				'The hub answered HTTP %d for the backup, so nothing on this site was changed.',
+				$code
+			);
 			if ( is_file( $dest ) ) {
 				@unlink( $dest ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.unlink_unlink
 			}

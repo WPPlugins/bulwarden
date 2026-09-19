@@ -354,8 +354,22 @@ class File_Restorer {
 
 			// Never prune a directory the backup has nothing for: a backup taken
 			// with this directory excluded would otherwise delete all of it.
+			//
+			// **Reported as well as logged** (`unpruned_roots` → the report's
+			// `files.roots_not_pruned`). `replace` exists to undo a compromise,
+			// and `wp-content/mu-plugins` is where a backdoor goes to survive —
+			// present *is* activation there, with no `active_plugins` row and no
+			// way to switch one off from the admin. A site that had no mu-plugin
+			// when the backup was taken and has an attacker's one now is
+			// therefore exactly the case this branch declines to clean, and
+			// leaving that in the log alone means the result card says
+			// "2 deleted" and nothing else. The decision is still the right one
+			// — see the class docblock — but an agency reading "restored from a
+			// clean backup" has to be able to see which corner of the tree that
+			// did not cover.
 			if ( empty( $state['present'][ $root ] ) ) {
-				$state['pruned_roots'][] = $root;
+				$state['pruned_roots'][]   = $root;
+				$state['unpruned_roots'][] = $root;
 				if ( $log ) {
 					call_user_func( $log, sprintf( 'Not pruning %s: the backup contains no files for it.', $root ) );
 				}
@@ -527,6 +541,7 @@ class File_Restorer {
 			'skipped_reasons' => array(),
 			'present'         => array(),
 			'pruned_roots'    => array(),
+			'unpruned_roots'  => array(),
 			'mode'            => $mode,
 		);
 
@@ -535,7 +550,7 @@ class File_Restorer {
 				$state[ $key ] = (int) $cursor[ $key ];
 			}
 		}
-		foreach ( array( 'skipped_reasons', 'present', 'pruned_roots' ) as $key ) {
+		foreach ( array( 'skipped_reasons', 'present', 'pruned_roots', 'unpruned_roots' ) as $key ) {
 			if ( isset( $cursor[ $key ] ) && is_array( $cursor[ $key ] ) ) {
 				$state[ $key ] = $cursor[ $key ];
 			}
@@ -619,12 +634,18 @@ class File_Restorer {
 		return array_merge(
 			self::stats( $state ),
 			array(
-				'done'            => (bool) $done,
-				'cursor'          => $state,
-				'mode'            => $state['mode'],
-				'skipped_reasons' => $state['skipped_reasons'],
-				'freed'           => $state['freed'],
-				'outside_root'    => $state['outside_root'],
+				'done'             => (bool) $done,
+				'cursor'           => $state,
+				'mode'             => $state['mode'],
+				'skipped_reasons'  => $state['skipped_reasons'],
+				// Managed roots `replace` declined to prune because the backup
+				// holds nothing for them. Empty in merge mode, where nothing is
+				// pruned in the first place and "not pruned" says nothing.
+				'roots_not_pruned' => self::MODE_REPLACE === $state['mode']
+					? array_values( $state['unpruned_roots'] )
+					: array(),
+				'freed'            => $state['freed'],
+				'outside_root'     => $state['outside_root'],
 			)
 		);
 	}

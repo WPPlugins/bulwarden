@@ -88,9 +88,10 @@ class Archiver {
 	 *                                   fallback).
 	 * @return array Report of everything left out or altered, keyed:
 	 *               'files' (unreadable/vanished when written), 'truncated'
-	 *               (shrank mid-read; a valid prefix was kept), 'symlinked_dirs'
-	 *               and 'unreadable_dirs' (pruned from the walk). All lists of
-	 *               absolute paths; empty lists mean a complete archive.
+	 *               (shrank mid-read; a valid prefix was kept), 'symlinked_dirs',
+	 *               'symlinked_files' and 'unreadable_dirs' (left out of the
+	 *               walk). All lists of absolute paths; empty lists mean a
+	 *               complete archive.
 	 * @throws \RuntimeException On failure.
 	 */
 	public static function build( $zip_path, $sql_path, array $manifest, $root, array $skip_dirs, ?callable $on_progress = null ) {
@@ -130,8 +131,9 @@ class Archiver {
 		$skipped    = array();
 		$truncated  = array();
 		$pruned     = array(
-			'symlinked'  => array(),
-			'unreadable' => array(),
+			'symlinked'       => array(),
+			'symlinked_files' => array(),
+			'unreadable'      => array(),
 		);
 		$bytes_done = 0;
 
@@ -179,6 +181,7 @@ class Archiver {
 			'files'           => $skipped,
 			'truncated'       => $truncated,
 			'symlinked_dirs'  => $pruned['symlinked'],
+			'symlinked_files' => $pruned['symlinked_files'],
 			'unreadable_dirs' => $pruned['unreadable'],
 		);
 	}
@@ -268,8 +271,9 @@ class Archiver {
 
 		$skipped       = array();
 		$pruned        = array(
-			'symlinked'  => array(),
-			'unreadable' => array(),
+			'symlinked'       => array(),
+			'symlinked_files' => array(),
+			'unreadable'      => array(),
 		);
 		$batch         = array();
 		$batch_bytes   = 0;
@@ -306,6 +310,7 @@ class Archiver {
 			'files'           => $skipped,
 			'truncated'       => array(),
 			'symlinked_dirs'  => $pruned['symlinked'],
+			'symlinked_files' => $pruned['symlinked_files'],
 			'unreadable_dirs' => $pruned['unreadable'],
 		);
 	}
@@ -336,7 +341,8 @@ class Archiver {
 	 *
 	 * @param string $root      Site root to archive.
 	 * @param array  $skip_dirs Absolute directory paths to exclude.
-	 * @param array  $pruned    Accumulator (by reference) with 'symlinked' and
+	 * @param array  $pruned    Accumulator (by reference) with 'symlinked',
+	 *                          'symlinked_files' and
 	 *                          'unreadable' lists: directories the walk left out
 	 *                          for reasons the site owner should get to see,
 	 *                          unlike configured exclusions. Filled as the
@@ -410,12 +416,26 @@ class Archiver {
 			if ( self::is_skipped( $path, $skip_dirs ) ) {
 				continue;
 			}
+			// A symlinked *file* is excluded for the directory rule's reason —
+			// a backup follows no link — and, since 1.29.3, is **recorded** for
+			// the directory rule's other reason: "safely skipped" means "not
+			// backed up", and the owner has to be able to see which files that
+			// covers. Composer and Bedrock layouts symlink individual files,
+			// Query Monitor installs `wp-content/db.php` as one, and a host that
+			// keeps media on another volume symlinks into it. Listed before the
+			// other two tests so a link is reported as a link rather than as
+			// whatever its target happens to be — a dangling one is not a file
+			// and would otherwise fall through unnamed.
+			if ( $file->isLink() ) {
+				$pruned['symlinked_files'][] = $path;
+				continue;
+			}
 			// isFile() (rather than !isDir()) also excludes sockets/FIFOs/device
 			// nodes — rare inside a webroot, but not unheard of (a queue or
 			// cache backend's Unix socket file living under wp-content). Reading
 			// one would block forever: opening a FIFO for reading waits for a
 			// writer that, for a stray socket file, never connects.
-			if ( ! $file->isFile() || $file->isLink() || ! $file->isReadable() ) {
+			if ( ! $file->isFile() || ! $file->isReadable() ) {
 				continue;
 			}
 

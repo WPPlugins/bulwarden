@@ -143,6 +143,28 @@ class Database_Importer {
 	 */
 	const MAX_IDENTIFIER = 64;
 
+	/**
+	 * What the live table is renamed to while the swap happens.
+	 *
+	 * Named rather than written twice, because an atomic swap needs **two**
+	 * derived names to fit inside `MAX_IDENTIFIER` and the guard only knew about
+	 * one of them: `switch_table()` checked `<tmp><table>` while
+	 * `finalize_table()` also builds `<tmp><table>_old`, four characters longer.
+	 * A table whose name was 52–55 characters therefore passed the guard, was
+	 * built under its temporary name, and then failed `RENAME TABLE` with
+	 * "Incorrect table name" — which throws, so the whole restore aborted with
+	 * some tables already swapped in and the rest not. That is precisely the
+	 * "some tables new, some old" state this atomicity exists to prevent,
+	 * reached through the guard's blind spot.
+	 *
+	 * On a site with WordPress' default `wp_` that needs a 49-character table
+	 * name, which is rare; on one whose `$table_prefix` is eight to eleven
+	 * characters — `wp_shop1_` is nine — WooCommerce's own
+	 * `woocommerce_downloadable_product_permissions` lands in the band, and
+	 * every restore of that site failed partway through.
+	 */
+	const RETIRED_SUFFIX = '_old';
+
 	const KIND_OTHER        = 0;
 	const KIND_DROP_TABLE   = 1;
 	const KIND_CREATE_TABLE = 2;
@@ -930,7 +952,11 @@ class Database_Importer {
 			return;
 		}
 
-		if ( strlen( $state['tmp_prefix'] . $table ) > self::MAX_IDENTIFIER ) {
+		// Both derived names, not just the temporary one: the swap renames the
+		// live table to `<tmp><table>_old` as well, and a name that fits without
+		// the suffix but not with it fails the RENAME rather than falling into
+		// this reported, survivable branch. See RETIRED_SUFFIX.
+		if ( strlen( $state['tmp_prefix'] . $table . self::RETIRED_SUFFIX ) > self::MAX_IDENTIFIER ) {
 			$state['atomic_skipped'][ $table ] = 'table name too long for a temporary copy';
 			if ( $ctx['log'] ) {
 				call_user_func( $ctx['log'], sprintf( 'Table %s: restored in place (name too long for a temporary copy).', $table ) );
@@ -991,7 +1017,7 @@ class Database_Importer {
 			return;
 		}
 
-		$retired = $tmp . '_old';
+		$retired = $tmp . self::RETIRED_SUFFIX;
 		$wpdb->query( 'DROP TABLE IF EXISTS ' . self::quote( $retired ) );
 
 		if ( self::table_exists( $table ) ) {
