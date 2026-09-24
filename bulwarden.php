@@ -3,7 +3,7 @@
  * Plugin Name:       Bulwarden
  * Plugin URI:        https://bulwarden.net
  * Description:        Site agent for remote health monitoring, malware and server-configuration scanning, email-delivery monitoring, zero-knowledge encrypted backups and remote core/plugin/theme updates, driven by a Bulwarden hub you connect it to.
- * Version:           1.29.3
+ * Version:           1.30.0
  * Requires at least: 6.0
  * Requires PHP:      7.4
  * Author:            Justin Gloeckl
@@ -17,7 +17,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'BULW_VERSION', '1.29.3' );
+define( 'BULW_VERSION', '1.30.0' );
 define( 'BULW_PLUGIN_FILE', __FILE__ );
 define( 'BULW_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'BULW_PLUGIN_URL', plugin_dir_url( __FILE__ ) );

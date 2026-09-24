@@ -277,6 +277,11 @@ class Scan_Manager {
 		$census            = Plugin_Census::take();
 		$state['findings'] = array_merge( $state['findings'], $census['findings'] );
 
+		// The one look outside ABSPATH a scan takes: exploit chains that include
+		// a local file stage their payload in the server's temp folder, which the
+		// walk below never reaches. Bounded and one-shot, so it rides this phase.
+		$state['findings'] = array_merge( $state['findings'], Exploit_Traces::scan_temp_dirs() );
+
 		foreach ( self::installed_plugins( $census['plugins'] ) as $slug => $version ) {
 			$result             = Checksum_Verifier::verify_plugin( $slug, $version );
 			$state['findings']  = array_merge( $state['findings'], $result['findings'] );
@@ -417,6 +422,13 @@ class Scan_Manager {
 				$binary = Executable_Scanner::inspect( $path, $relative, $in_uploads );
 				if ( ! empty( $binary ) ) {
 					$state['findings'] = array_merge( $state['findings'], $binary );
+				}
+
+				// A name a known exploit drops. Asked before Layer B's gate for the
+				// same reason: the name is the finding whatever the file holds.
+				$trace = Exploit_Traces::inspect( $path, $relative );
+				if ( ! empty( $trace ) ) {
+					$state['findings'] = array_merge( $state['findings'], $trace );
 				}
 
 				if ( ! Signature_Scanner::should_scan( $path, $in_uploads ) ) {

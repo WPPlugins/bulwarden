@@ -4,7 +4,7 @@ Tags: maintenance, security, backup, malware, monitoring
 Requires at least: 6.0
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.29.3
+Stable tag: 1.30.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -465,6 +465,19 @@ re-pair the site with your hub after updating, and re-enter the backup
 passphrase. Existing backups still need the old passphrase to decrypt.
 
 == Changelog ==
+
+= 1.30.0 =
+* New: **the malware scan now recognises files that known attacks leave
+  behind by their name.** Some exploits drop a marker or a web shell under a
+  fixed name, and the name is often the only thing about the file that never
+  changes. The first entries cover the WordPress file-inclusion attack
+  (CVE-2026-87902) seen in September 2026.
+* New: **the scan now also looks in the server's temporary folders** (`/tmp`,
+  `/var/tmp`, `/dev/shm`), where that attack parks its payload before using
+  it. Only files your own site created are looked at, so on shared hosting
+  other customers' files are never read or reported. A PHP file there that
+  matches no known signature is reported as information only, because some
+  template engines legitimately keep compiled files there.
 
 = 1.29.3 =
 * Fix: **a restore that could not write some files still reported a clean
