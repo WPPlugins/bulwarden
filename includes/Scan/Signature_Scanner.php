@@ -144,9 +144,16 @@ class Signature_Scanner {
 				// The /e modifier was removed in PHP 7, so on a supported site this
 				// is dead code — but it is still evidence of a past compromise,
 				// which is worth surfacing without screaming about it.
+				//
+				// A backslash is consumed by `\\.` and by nothing else. When the
+				// other branch was `(?!\1).` it could take one too, so every
+				// escape in the string doubled the ways to split it, and a long
+				// regex literal that was not an /e call backtracked exponentially
+				// — past PCRE's limit here, and without end in the hub's Python
+				// copy of this table, which has none.
 				'id'       => 'preg_replace_eval',
 				'severity' => 'warning',
-				'pattern'  => '/preg_replace\s*\(\s*([\'"])(?:\\\\.|(?!\1).)*[\/#~|!\]}]\w*e\w*\1\s*,/i',
+				'pattern'  => '/preg_replace\s*\(\s*([\'"])(?:\\\\.|(?!\1)[^\\\\\n])*[\/#~|!\]}]\w*e\w*\1\s*,/i',
 				'label'    => 'preg_replace() with the /e modifier (dead on PHP 7+, but a sign of past infection)',
 			),
 			array(

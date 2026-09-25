@@ -4,7 +4,7 @@ Tags: maintenance, security, backup, malware, monitoring
 Requires at least: 6.0
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.30.0
+Stable tag: 1.30.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -465,6 +465,13 @@ re-pair the site with your hub after updating, and re-enter the backup
 passphrase. Existing backups still need the old passphrase to decrypt.
 
 == Changelog ==
+
+= 1.30.1 =
+* Fix: one malware signature, the one that looks for `preg_replace()` with the
+  long-removed `/e` modifier, could take far longer than it should on files
+  containing long regular expressions, and on some files gave up without an
+  answer. It now checks those files quickly and reliably, and still finds
+  what it is meant to find.
 
 = 1.30.0 =
 * New: **the malware scan now recognises files that known attacks leave
