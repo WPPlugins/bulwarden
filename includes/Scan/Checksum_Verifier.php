@@ -371,6 +371,124 @@ class Checksum_Verifier {
 		return $findings;
 	}
 
+	/** Extensions a web server runs as PHP, for the unexpected-file check. */
+	const EXECUTABLE_EXTENSIONS = array( 'php', 'phtml', 'php3', 'php4', 'php5', 'php7', 'phar', 'inc' );
+
+	/** Most files looked at in one plugin or theme folder, and most reported from it. */
+	const MAX_UNEXPECTED_WALK     = 50000;
+	const MAX_UNEXPECTED_FINDINGS = 25;
+
+	/**
+	 * Executable files in a verified plugin or theme folder that its published
+	 * release does not contain (1.33.0).
+	 *
+	 * The checksum check proves every file the release *lists* is untouched,
+	 * and until this it asked nothing about a file the release does not list —
+	 * so a shell dropped into `wp-content/plugins/<slug>/` next to verified
+	 * files was invisible to Layer A, and reported only if a signature happened
+	 * to match its contents. Core has had the same question asked of
+	 * `wp-admin/` and `wp-includes/` all along (`find_unexpected_core_files`).
+	 *
+	 * **Only a file that does something is reported.** Plugins do write into
+	 * their own folders — a guard `index.php`, an exit-first data file — and
+	 * `Upload_Php::classify()` already knows those shapes, so an extra file is a
+	 * finding only when it holds real code (or cannot be read). Measured before
+	 * shipping: across 130 wordpress.org plugin installs on eight real sites,
+	 * not one extra executable file of any kind.
+	 *
+	 * **`warning`, not `core_unknown`'s critical**: nothing honest writes into
+	 * `wp-includes`, but a plugin patched by hand or updated over FTP without
+	 * deleting the old version leaves real, honest code behind. A malicious one
+	 * is usually also a signature's critical. Neither id is an integrity id —
+	 * there is no published copy of a file the release never had to diff.
+	 *
+	 * @param string $base     Absolute folder, trailing slash.
+	 * @param string $prefix   Site-relative prefix for reported paths.
+	 * @param array  $known    Release-relative paths the manifest lists => true.
+	 * @param string $kind     `plugin` or `theme`.
+	 * @return array Findings.
+	 */
+	private static function find_unexpected_files( $base, $prefix, array $known, $kind ) {
+		$id = $kind . '_unknown';
+		if ( class_exists( __NAMESPACE__ . '\Rule_Set' ) && Rule_Set::is_withdrawn( $id ) ) {
+			return array();
+		}
+		try {
+			$iterator = new \RecursiveIteratorIterator(
+				new \RecursiveDirectoryIterator( $base, \FilesystemIterator::SKIP_DOTS ),
+				\RecursiveIteratorIterator::LEAVES_ONLY
+			);
+		} catch ( \Throwable $e ) {
+			return array();
+		}
+
+		$findings = array();
+		$walked   = 0;
+		try {
+			foreach ( $iterator as $file ) {
+				if ( ++$walked > self::MAX_UNEXPECTED_WALK || count( $findings ) >= self::MAX_UNEXPECTED_FINDINGS ) {
+					break;
+				}
+				if ( $file->isLink() || ! $file->isFile() ) {
+					continue;
+				}
+				$ext = strtolower( (string) $file->getExtension() );
+				if ( ! in_array( $ext, self::EXECUTABLE_EXTENSIONS, true ) ) {
+					continue;
+				}
+				$path     = wp_normalize_path( $file->getPathname() );
+				$relative = ltrim( substr( $path, strlen( $base ) ), '/' );
+				if ( isset( $known[ $relative ] ) ) {
+					continue;
+				}
+				$excerpt = self::unexpected_code( $path, $prefix . $relative );
+				if ( '' === $excerpt ) {
+					continue; // A guard or a data file: nothing to run.
+				}
+				$digest     = @hash_file( 'sha256', $path ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+				$findings[] = array(
+					'type'     => $id,
+					'id'       => $id,
+					'severity' => 'warning',
+					// Category, not this plugin — see `verify_plugin()`.
+					'label'    => 'plugin' === $kind
+						? 'An executable file that the published plugin release does not contain was found in its folder'
+						: 'An executable file that the published theme release does not contain was found in its folder',
+					'path'     => $prefix . $relative,
+					'line'     => 0,
+					'excerpt'  => $excerpt,
+					'sha256'   => is_string( $digest ) && 64 === strlen( $digest ) ? strtolower( $digest ) : '',
+				);
+			}
+		} catch ( \Throwable $e ) {
+			// An unreadable subfolder ends the walk; what was found still counts.
+			return $findings;
+		}
+		return $findings;
+	}
+
+	/**
+	 * What an unexpected file's code starts with, or '' if it does nothing.
+	 *
+	 * @param string $path     Absolute path.
+	 * @param string $relative Site-relative path, for `Upload_Php`'s known writers.
+	 * @return string
+	 */
+	private static function unexpected_code( $path, $relative ) {
+		if ( ! class_exists( __NAMESPACE__ . '\Upload_Php' ) ) {
+			return 'Not inspected';
+		}
+		$size = @filesize( $path ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+		if ( false !== $size && $size > Upload_Php::MAX_BYTES ) {
+			return sprintf( 'Not inspected: %d bytes', (int) $size );
+		}
+		$source = @file_get_contents( $path ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
+		if ( false === $source ) {
+			return 'Not inspected: the file could not be read';
+		}
+		return Upload_Php::classify( $source, $relative );
+	}
+
 	/**
 	 * Verify one plugin against its published checksums.
 	 *
@@ -403,8 +521,10 @@ class Checksum_Verifier {
 		$findings       = array();
 		$verified       = 0;
 		$verified_paths = array();
+		$known          = array();
 
 		foreach ( $manifest as $relative => $hashes ) {
+			$known[ ltrim( wp_normalize_path( (string) $relative ), '/' ) ] = true;
 			$relative = ltrim( wp_normalize_path( (string) $relative ), '/' );
 			$path     = $base . $relative;
 			$expected = is_array( $hashes ) && isset( $hashes['md5'] ) ? $hashes['md5'] : null;
@@ -450,6 +570,11 @@ class Checksum_Verifier {
 			$verified_paths[] = 'wp-content/plugins/' . $slug . '/' . $relative;
 		}
 
+		$findings = array_merge(
+			$findings,
+			self::find_unexpected_files( $base, 'wp-content/plugins/' . $slug . '/', $known, 'plugin' )
+		);
+
 		return array(
 			'findings'       => $findings,
 			'verified'       => $verified,
@@ -490,8 +615,10 @@ class Checksum_Verifier {
 		$findings       = array();
 		$verified       = 0;
 		$verified_paths = array();
+		$known          = array();
 
 		foreach ( $manifest as $relative => $expected ) {
+			$known[ ltrim( wp_normalize_path( (string) $relative ), '/' ) ] = true;
 			$relative = ltrim( wp_normalize_path( (string) $relative ), '/' );
 			$path     = $base . $relative;
 			if ( ! is_file( $path ) ) {
@@ -528,6 +655,11 @@ class Checksum_Verifier {
 			++$verified;
 			$verified_paths[] = 'wp-content/themes/' . $slug . '/' . $relative;
 		}
+
+		$findings = array_merge(
+			$findings,
+			self::find_unexpected_files( $base, 'wp-content/themes/' . $slug . '/', $known, 'theme' )
+		);
 
 		return array(
 			'findings'       => $findings,

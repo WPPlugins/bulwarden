@@ -4,7 +4,7 @@ Tags: maintenance, security, backup, malware, monitoring
 Requires at least: 6.0
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.32.0
+Stable tag: 1.33.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -465,6 +465,14 @@ re-pair the site with your hub after updating, and re-enter the backup
 passphrase. Existing backups still need the old passphrase to decrypt.
 
 == Changelog ==
+
+= 1.33.0 =
+* New: **the malware scan now reports program code added to a plugin's or the
+  active theme's folder.** For every plugin published on WordPress.org, and for
+  the active theme, the scan already checks that each file the release contains
+  is unchanged; it now also reports a PHP file in that folder that the release
+  does not contain at all, which is where an attacker hides a backdoor next to
+  genuine files. Empty guard files and protected data files are not reported.
 
 = 1.32.0 =
 * New: **the malware scan now reports PHP files with code in the uploads
