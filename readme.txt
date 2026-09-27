@@ -4,7 +4,7 @@ Tags: maintenance, security, backup, malware, monitoring
 Requires at least: 6.0
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.31.1
+Stable tag: 1.32.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -465,6 +465,14 @@ re-pair the site with your hub after updating, and re-enter the backup
 passphrase. Existing backups still need the old passphrase to decrypt.
 
 == Changelog ==
+
+= 1.32.0 =
+* New: **the malware scan now reports PHP files with code in the uploads
+  folder.** Attacks through vulnerable file-upload features in plugins almost
+  always leave a small PHP file there, and it stays behind after the plugin
+  is updated. Harmless files that plugins put there on purpose, such as empty
+  "Silence is golden" files, protected data files and known plugin files like
+  Borlabs Cookie's, are not reported.
 
 = 1.31.1 =
 * Security: a password in `wp-config.php` or in a site setting is now always

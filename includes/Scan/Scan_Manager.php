@@ -431,6 +431,17 @@ class Scan_Manager {
 					$state['findings'] = array_merge( $state['findings'], $binary );
 				}
 
+				// A PHP file with code in the uploads folder (1.32.0): what every
+				// arbitrary-upload exploit leaves, and what the signature table
+				// misses whenever the dropped code is plain. Guarded like every
+				// optional collaborator here, for an interrupted file swap.
+				if ( $in_uploads && class_exists( __NAMESPACE__ . '\Upload_Php' ) ) {
+					$upload_php = Upload_Php::inspect( $path, $relative, $in_uploads );
+					if ( ! empty( $upload_php ) ) {
+						$state['findings'] = array_merge( $state['findings'], $upload_php );
+					}
+				}
+
 				// A name a known exploit drops. Asked before Layer B's gate for the
 				// same reason: the name is the finding whatever the file holds.
 				$trace = Exploit_Traces::inspect( $path, $relative );
