@@ -4,7 +4,7 @@ Tags: maintenance, security, backup, malware, monitoring
 Requires at least: 6.0
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.30.1
+Stable tag: 1.31.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -465,6 +465,32 @@ re-pair the site with your hub after updating, and re-enter the backup
 passphrase. Existing backups still need the old passphrase to decrypt.
 
 == Changelog ==
+
+= 1.31.1 =
+* Security: a password in `wp-config.php` or in a site setting is now always
+  left out of scan findings, however short it is. Before, a password shorter
+  than six characters could appear in a finding.
+* Fix: if an update of this plugin was interrupted halfway, leaving old and
+  new files side by side, a malware scan could stop with an error. It now
+  finishes with the plugin's own detection rules until the update completes.
+
+= 1.31.0 =
+* New: **the malware scan now also checks the database.** Many attacks never
+  leave a file behind: they put a script into a post, hide code in a site
+  setting, create an extra administrator or schedule a task that brings the
+  attack back. The scan now looks at posts, settings, user accounts and
+  scheduled tasks, and reports an administrator account that exists but is
+  hidden from the Users screen.
+* New: **your provider can now respond to a new attack within hours instead
+  of waiting for a plugin update.** Besides the code patterns it already
+  sends, it can now send the file names an attack drops, extra types of
+  program file to report, patterns for the database checks above, and rules
+  that apply only to certain folders or file types.
+* New: a scan now always uses your provider's latest detection rules. Before,
+  a site could run for up to six hours on the previous set.
+* Security: findings from `wp-config.php` and from the database never include
+  passwords, keys or other secrets. The finding still shows what matched,
+  with the secret replaced by its length.
 
 = 1.30.1 =
 * Fix: one malware signature, the one that looks for `preg_replace()` with the

@@ -350,6 +350,21 @@ class Executable_Scanner {
 		if ( $in_uploads && isset( self::UPLOAD_ONLY_EXTENSIONS[ $ext ] ) ) {
 			return self::UPLOAD_ONLY_EXTENSIONS[ $ext ];
 		}
+		// Extensions the hub publishes (1.31.0), asked after both lists above so
+		// a built-in keeps its own description and its own reach. Additive
+		// only: the grading stays this class's, whatever the hub calls the type.
+		// Never for an inert extension: every PDF in a media library reported as a
+		// program file would bury the scan, and a native file wearing one of those
+		// names is already `executable_disguised`.
+		// `method_exists` rather than `class_exists`, for a `Rule_Set` older than
+		// 1.31.0 left beside this file by an interrupted swap.
+		if ( method_exists( __NAMESPACE__ . '\Rule_Set', 'executable_rules' ) && ! in_array( $ext, self::INERT_EXTENSIONS, true ) ) {
+			foreach ( Rule_Set::executable_rules() as $rule ) {
+				if ( $ext === $rule['ext'] && ( $in_uploads || ! $rule['uploads_only'] ) ) {
+					return $rule['label'];
+				}
+			}
+		}
 		return '';
 	}
 

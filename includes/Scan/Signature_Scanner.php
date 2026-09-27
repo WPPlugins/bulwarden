@@ -956,7 +956,7 @@ class Signature_Scanner {
 
 		$findings = array();
 		$seen     = array();
-		$patterns = self::patterns();
+		$patterns = self::applicable( self::patterns(), $relative );
 		$carry    = '';
 		// Line number the current window starts on. Kept explicitly because a
 		// match offset is relative to the window, not the file — without this,
@@ -982,7 +982,8 @@ class Signature_Scanner {
 						$rule,
 						$relative,
 						$base_line + self::newlines_before( $text, (int) $matches[0][1] ),
-						$matches[0][0]
+						$matches[0][0],
+						self::line_before( $text, (int) $matches[0][1] )
 					);
 				}
 			}
@@ -1033,6 +1034,31 @@ class Signature_Scanner {
 	}
 
 	/**
+	 * The rules that apply to one file.
+	 *
+	 * A hub rule may carry a scope (1.31.0) — some extensions, some folders —
+	 * and is only run where it says. Filtered once per file rather than per
+	 * chunk, and never for a rule without one, which is every built-in.
+	 *
+	 * @param array  $patterns Merged table.
+	 * @param string $relative Site-relative path.
+	 * @return array
+	 */
+	private static function applicable( array $patterns, $relative ) {
+		// An older `Rule_Set` merges no scoped rules, so it has nothing to filter.
+		if ( ! method_exists( __NAMESPACE__ . '\Rule_Set', 'in_scope' ) ) {
+			return $patterns;
+		}
+		$out = array();
+		foreach ( $patterns as $rule ) {
+			if ( Rule_Set::in_scope( $rule, $relative ) ) {
+				$out[] = $rule;
+			}
+		}
+		return $out;
+	}
+
+	/**
 	 * Whether the file's extension is something other than a PHP one.
 	 *
 	 * @param string $path Absolute path.
@@ -1050,9 +1076,22 @@ class Signature_Scanner {
 	 * @param string $relative Site-relative path.
 	 * @param int    $line     1-based line number.
 	 * @param string $matched  The matched text.
+	 * @param string $before   The line up to the match.
 	 * @return array
 	 */
-	private static function finding( array $rule, $relative, $line, $matched ) {
+	private static function finding( array $rule, $relative, $line, $matched, $before = '' ) {
+		// `wp-config.php` holds the site's database password and salts, and a
+		// hub rule is a question anyone who can write one gets to ask of it.
+		// The match is redacted before the excerpt is cut from it — see
+		// `Redactor` — so what the hub stores says *what* matched and never the
+		// secret next to it.
+		// `$before` is the line up to the match, which is what says whether the
+		// match starts inside a string (`Redactor::redact_in()`).
+		if ( class_exists( __NAMESPACE__ . '\Redactor' ) && Redactor::is_sensitive_path( $relative ) ) {
+			$matched = method_exists( __NAMESPACE__ . '\Redactor', 'redact_in' )
+				? Redactor::redact_in( $before, $matched )
+				: Redactor::redact( $matched );
+		}
 		return array(
 			'type'     => 'signature',
 			'id'       => $rule['id'],
@@ -1064,6 +1103,19 @@ class Signature_Scanner {
 			// and a matched blob can be arbitrarily long.
 			'excerpt'  => self::excerpt( $matched ),
 		);
+	}
+
+	/**
+	 * The text from the start of the line holding `$offset` up to it.
+	 *
+	 * @param string $text   Haystack.
+	 * @param int    $offset Byte offset.
+	 * @return string
+	 */
+	private static function line_before( $text, $offset ) {
+		$head  = substr( $text, 0, $offset );
+		$break = strrpos( $head, "\n" );
+		return false === $break ? $head : substr( $head, $break + 1 );
 	}
 
 	/**

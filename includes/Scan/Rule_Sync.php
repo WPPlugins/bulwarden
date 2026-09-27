@@ -74,7 +74,16 @@ class Rule_Sync {
 	const RETRY_INTERVAL = 900; // 15 minutes.
 
 	/** Largest response body accepted, in bytes. */
-	const MAX_BODY = 262144; // 256 KB.
+	const MAX_BODY = 524288; // 512 KB.
+
+	/**
+	 * Payload keys holding the other kinds of rule (1.31.0), each a list.
+	 *
+	 * Lists only, on purpose: `Settings_Store::save()` replaces a list and
+	 * deep-merges a map, so a map keyed by rule id would keep a rule the hub
+	 * had removed for as long as the site existed.
+	 */
+	const KIND_KEYS = array( 'scoped_rules', 'filenames', 'executables', 'database' );
 
 	/**
 	 * Register the scheduled refresh.
@@ -86,10 +95,11 @@ class Rule_Sync {
 	}
 
 	/**
-	 * The stored payload: `{version, fetched_at, rules, disabled}`.
+	 * The stored payload: `{version, fetched_at, rules, disabled}` plus one list
+	 * per `KIND_KEYS` entry.
 	 *
-	 * Always an array with those four keys, so every reader can index it
-	 * without a shape check of its own.
+	 * Always an array with every key, so each reader can index it without a
+	 * shape check of its own.
 	 *
 	 * @return array
 	 */
@@ -98,12 +108,16 @@ class Rule_Sync {
 		if ( ! is_array( $stored ) ) {
 			$stored = array();
 		}
-		return array(
+		$out = array(
 			'version'    => isset( $stored['version'] ) ? (string) $stored['version'] : '',
 			'fetched_at' => isset( $stored['fetched_at'] ) ? (int) $stored['fetched_at'] : 0,
 			'rules'      => isset( $stored['rules'] ) && is_array( $stored['rules'] ) ? $stored['rules'] : array(),
 			'disabled'   => isset( $stored['disabled'] ) && is_array( $stored['disabled'] ) ? $stored['disabled'] : array(),
 		);
+		foreach ( self::KIND_KEYS as $key ) {
+			$out[ $key ] = isset( $stored[ $key ] ) && is_array( $stored[ $key ] ) ? $stored[ $key ] : array();
+		}
+		return $out;
 	}
 
 	/**
@@ -129,9 +143,22 @@ class Rule_Sync {
 	 * several cron ticks, and a table that changed between two of them would
 	 * produce one scan's findings from two different signature sets.
 	 *
+	 * **The trigger names the version the hub is publishing (1.31.0)**, and a
+	 * site holding any other one fetches now rather than when its six hours are
+	 * up. Without it, a rule saved during an incident reached a site only at
+	 * its next scheduled fetch — so the hub's "scan every site for this rule"
+	 * ran up to six hours of scans with the old table, each of them reported as
+	 * clean. An older hub sends no version and the schedule decides, as before.
+	 *
+	 * @param string $hub_version The version the hub says it publishes, or ''.
 	 * @return void
 	 */
-	public static function before_scan() {
+	public static function before_scan( $hub_version = '' ) {
+		$hub_version = (string) $hub_version;
+		if ( '' !== $hub_version && self::stored()['version'] !== $hub_version ) {
+			self::sync();
+			return;
+		}
 		self::maybe_sync();
 	}
 
@@ -231,18 +258,42 @@ class Rule_Sync {
 			}
 		}
 
-		Settings_Store::save(
-			array(
-				'scan' => array(
-					'rules' => array(
-						'version'    => (string) $data['version'],
-						'fetched_at' => time(),
-						'rules'      => $rules,
-						'disabled'   => $disabled,
-					),
-				),
-			)
+		$stored = array(
+			'version'    => (string) $data['version'],
+			'fetched_at' => time(),
+			'rules'      => $rules,
+			'disabled'   => $disabled,
 		);
+
+		$validators = array(
+			'scoped_rules' => array( Rule_Set::class, 'validate_scoped' ),
+			'filenames'    => array( Rule_Set::class, 'validate_filename' ),
+			'executables'  => array( Rule_Set::class, 'validate_executable' ),
+			'database'     => array( Rule_Set::class, 'validate_database' ),
+		);
+		// A `Rule_Set` older than 1.31.0 beside this file (an interrupted swap)
+		// has none of these validators, and a kind nothing can validate is not
+		// stored at all rather than stored unchecked.
+		$cap = defined( Rule_Set::class . '::MAX_KIND_RULES' ) ? Rule_Set::MAX_KIND_RULES : 0;
+		foreach ( $validators as $key => $validator ) {
+			$kept = array();
+			if ( ! is_callable( $validator ) ) {
+				$stored[ $key ] = $kept;
+				continue;
+			}
+			foreach ( isset( $data[ $key ] ) && is_array( $data[ $key ] ) ? $data[ $key ] : array() as $rule ) {
+				$valid = call_user_func( $validator, $rule );
+				if ( null !== $valid ) {
+					$kept[] = $valid;
+				}
+				if ( count( $kept ) >= $cap ) {
+					break;
+				}
+			}
+			$stored[ $key ] = $kept;
+		}
+
+		Settings_Store::save( array( 'scan' => array( 'rules' => $stored ) ) );
 		Rule_Set::reset();
 	}
 
@@ -267,7 +318,7 @@ class Rule_Sync {
 		return array(
 			'version'    => $stored['version'],
 			'fetched_at' => $stored['fetched_at'],
-			'added'      => count( $stored['rules'] ),
+			'added'      => count( $stored['rules'] ) + array_sum( array_map( 'count', array_intersect_key( $stored, array_flip( self::KIND_KEYS ) ) ) ),
 			'withdrawn'  => count( $stored['disabled'] ),
 		);
 	}

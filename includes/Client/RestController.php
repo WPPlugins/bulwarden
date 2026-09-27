@@ -180,20 +180,27 @@ class RestController {
 					'callback'            => array( $this, 'scan' ),
 					'permission_callback' => $guard,
 					'args'                => array(
-						'result_url'   => array(
+						'result_url'    => array(
 							'required'          => true,
 							'type'              => 'string',
 							'sanitize_callback' => 'esc_url_raw',
 						),
-						'result_token' => array(
+						'result_token'  => array(
 							'required'          => true,
 							'type'              => 'string',
 							'sanitize_callback' => 'sanitize_text_field',
 						),
-						'scan_id'      => array(
+						'scan_id'       => array(
 							'required'          => false,
 							'type'              => 'integer',
 							'sanitize_callback' => 'absint',
+						),
+						// The signature-table version the hub is publishing (1.31.0).
+						// A site holding a different one fetches before it scans.
+						'rules_version' => array(
+							'required'          => false,
+							'type'              => 'string',
+							'sanitize_callback' => 'sanitize_key',
 						),
 					),
 				),
@@ -683,7 +690,8 @@ class RestController {
 		Scan_Manager::schedule(
 			$request->get_param( 'result_url' ),
 			$request->get_param( 'result_token' ),
-			(int) $request->get_param( 'scan_id' )
+			(int) $request->get_param( 'scan_id' ),
+			(string) $request->get_param( 'rules_version' )
 		);
 		\JGMaintenance\Support\Audit_Log::record(
 			\JGMaintenance\Support\Audit_Log::SCAN_TRIGGERED,

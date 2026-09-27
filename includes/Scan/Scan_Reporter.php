@@ -157,7 +157,8 @@ class Scan_Reporter {
 		Scan_Manager::schedule(
 			esc_url_raw( $data['result_url'] ),
 			sanitize_text_field( $data['result_token'] ),
-			isset( $data['scan_id'] ) ? (int) $data['scan_id'] : 0
+			isset( $data['scan_id'] ) ? (int) $data['scan_id'] : 0,
+			isset( $data['rules_version'] ) && is_string( $data['rules_version'] ) ? sanitize_key( $data['rules_version'] ) : ''
 		);
 		return true;
 	}

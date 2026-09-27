@@ -62,14 +62,15 @@ class Scan_Manager {
 	 * @param string $result_url Absolute hub result URL.
 	 * @param string $token      Single-use scan token.
 	 * @param int    $scan_id    Hub-side scan id (for reporting).
+	 * @param string $rules_version Signature-table version the hub publishes, or ''.
 	 */
-	public static function schedule( $result_url, $token, $scan_id = 0 ) {
+	public static function schedule( $result_url, $token, $scan_id = 0, $rules_version = '' ) {
 		// Refresh the signature table *here*, once, rather than inside `run()`:
 		// a scan spans several cron ticks, and a table that changed between two
 		// of them would produce one scan's findings from two different
 		// signature sets. A failed fetch is a no-op — the stored table keeps
 		// scanning, which is what makes a hub outage cost a scan nothing.
-		Rule_Sync::before_scan();
+		Rule_Sync::before_scan( $rules_version );
 
 		// A fresh trigger supersedes any half-finished run.
 		Scan_Store::clear_state();
@@ -180,7 +181,13 @@ class Scan_Manager {
 
 			$state = self::walk( $state, $deadline );
 
-			if ( ! empty( $state['dirs'] ) ) {
+			// The database is read once the walk is done, as the scan's last
+			// phase and across as many ticks as it takes (`Database_Scanner`).
+			if ( empty( $state['dirs'] ) ) {
+				$state = self::scan_database( $state, $deadline );
+			}
+
+			if ( ! empty( $state['dirs'] ) || ( isset( $state['db'] ) && empty( $state['db']['done'] ) ) ) {
 				// More to do: persist and come back on the next tick.
 				Scan_Store::save_state( $state );
 				wp_schedule_single_event( time() + 5, self::CRON_HOOK, array( $result_url, $token, (int) $scan_id ) );
@@ -453,6 +460,35 @@ class Scan_Manager {
 			closedir( $handle ); // phpcs:ignore WordPress.WP.AlternativeFunctions.directory_closedir
 		}
 
+		return $state;
+	}
+
+	/**
+	 * The database phase: options, posts, users and cron entries.
+	 *
+	 * Guarded like every other optional collaborator here — an interrupted
+	 * manual file swap can leave this file beside a tree without the class, and
+	 * a scan that fatals is worse than one that reads no database. The cursor
+	 * lives in the run state, so a tick that runs out of time resumes where it
+	 * stopped rather than rereading a table.
+	 *
+	 * @param array $state    Run state.
+	 * @param float $deadline microtime(true) at which to stop.
+	 * @return array Updated state.
+	 */
+	private static function scan_database( array $state, $deadline ) {
+		if ( ! class_exists( __NAMESPACE__ . '\Database_Scanner' ) ) {
+			return $state;
+		}
+		if ( ! isset( $state['db'] ) || ! is_array( $state['db'] ) ) {
+			$state['db'] = Database_Scanner::start();
+		}
+		if ( ! empty( $state['db']['done'] ) || microtime( true ) >= $deadline ) {
+			return $state;
+		}
+		$step              = Database_Scanner::step( $state['db'], $deadline );
+		$state['db']       = $step['cursor'];
+		$state['findings'] = array_merge( $state['findings'], $step['findings'] );
 		return $state;
 	}
 
