@@ -47,6 +47,21 @@ class Deactivator {
 		// there. The run state is kept, so the hub can still be told what
 		// happened; only the timer goes.
 		wp_clear_scheduled_hook( Restore_Manager::CRON_HOOK_RESUME );
+		wp_clear_scheduled_hook( 'bulw_resume_backup' ); // Backup_Manager::CRON_HOOK_RESUME, named so an older Backup_Manager cannot fatal here.
+
+		// Fonts discovered while serving pages, waiting to be downloaded. The
+		// downloaded files are kept: a page cache may still name them.
+		wp_clear_scheduled_hook( 'bulw_local_fonts_fetch' );
+
+		// The activity log's daily pruning (Support\Activity_Log::PRUNE_HOOK).
+		// The rows are kept, like the audit log.
+		wp_clear_scheduled_hook( 'bulw_activity_prune' );
+
+		// The safe-boot must-use file goes with the plugin: it acts only on
+		// behalf of this plugin, and a deactivated agent has no restore to run.
+		if ( class_exists( \JGMaintenance\Support\Safe_Boot::class ) ) {
+			\JGMaintenance\Support\Safe_Boot::remove();
+		}
 
 		flush_rewrite_rules();
 	}

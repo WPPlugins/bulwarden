@@ -12,201 +12,221 @@ msgstr ""
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
 
-#: includes/Admin/Connect_Notice.php:121
+#: includes/Admin/Connect_Notice.php:130
 msgid "%s is installed but not connected yet."
 msgstr ""
 
-#: includes/Admin/Connect_Notice.php:122
+#: includes/Admin/Connect_Notice.php:131
 msgid "Until this site is paired with a maintenance hub it is not being backed up, scanned or watched — the plugin is waiting, not working."
 msgstr ""
 
-#: includes/Admin/Connect_Notice.php:125 includes/Admin/views/settings.php:387 includes/Admin/views/settings.php:619 includes/Admin/views/support-card.php:69
+#: includes/Admin/Connect_Notice.php:134
+msgid "Installed it yourself? Start a free trial on the Bulwarden hub, then connect this site to your new account with its connect string. If a provider asked you to install it, connect it to them instead."
+msgstr ""
+
+#: includes/Admin/Connect_Notice.php:139 includes/Admin/views/settings.php:186 includes/Admin/views/support-card.php:72
+msgid "Start a free trial"
+msgstr ""
+
+#: includes/Admin/Connect_Notice.php:140 includes/Admin/views/settings.php:187 includes/Admin/views/support-card.php:73
+msgid "(opens in a new tab)"
+msgstr ""
+
+#: includes/Admin/Connect_Notice.php:143 includes/Admin/views/settings.php:398 includes/Admin/views/settings.php:630 includes/Admin/views/support-card.php:76
 msgid "Connect this site"
 msgstr ""
 
-#: includes/Admin/Connect_Notice.php:127
-msgid "I don’t have a maintenance provider"
+#: includes/Admin/Connect_Notice.php:145
+msgid "Have someone look after it for me"
 msgstr ""
 
-#: includes/Admin/Connect_Notice.php:133
+#: includes/Admin/Connect_Notice.php:151
 msgid "Remind me in %d day"
 msgid_plural "Remind me in %d days"
 msgstr[0] ""
 msgstr[1] ""
 
-#: includes/Admin/Connect_Notice.php:151 includes/Admin/Connect_Notice.php:165 includes/Admin/Support_Card.php:164
+#: includes/Admin/Connect_Notice.php:169 includes/Admin/Connect_Notice.php:183 includes/Admin/Support_Card.php:164 includes/Support/Maintenance_Mode.php:291
 msgid "You are not allowed to do that."
 msgstr ""
 
-#: includes/Admin/Connect_Notice.php:203
+#: includes/Admin/Connect_Notice.php:221
 msgid "Thank you — your request has reached Bulwarden. Somebody will email you back. Nothing about this site has been shared beyond what the form showed you."
 msgstr ""
 
-#: includes/Admin/Connect_Notice.php:210 includes/Admin/Support_Card.php:211
+#: includes/Admin/Connect_Notice.php:228 includes/Admin/Support_Card.php:211
 msgid "The request could not be sent."
 msgstr ""
 
-#: includes/Admin/Settings.php:125
+#: includes/Admin/Settings.php:127
 msgid "Settings"
 msgstr ""
 
-#: includes/Admin/Settings.php:178 includes/Admin/views/settings.php:571
+#: includes/Admin/Settings.php:180 includes/Admin/views/settings.php:582
 msgid "Remove this folder"
 msgstr ""
 
-#: includes/Admin/Settings.php:179 includes/Admin/views/settings.php:570
+#: includes/Admin/Settings.php:181 includes/Admin/views/settings.php:581
 msgid "Excluded folder, relative to the site root"
 msgstr ""
 
-#: includes/Admin/Settings.php:180
+#: includes/Admin/Settings.php:182
 msgid "The run has finished — reload this page to bring the summary above up to date."
 msgstr ""
 
-#: includes/Admin/Settings.php:181
+#: includes/Admin/Settings.php:183
 msgid "Cancel the running backup? Progress so far will be discarded and its temporary files removed."
 msgstr ""
 
-#: includes/Admin/Settings.php:182
+#: includes/Admin/Settings.php:184
 msgid "Regenerating will disconnect the hub using the current credentials. Continue?"
 msgstr ""
 
-#: includes/Admin/Settings.php:186
+#: includes/Admin/Settings.php:188
 msgid "Passphrase strength"
 msgstr ""
 
-#: includes/Admin/Settings.php:187
+#: includes/Admin/Settings.php:189
 msgid "Very weak"
 msgstr ""
 
-#: includes/Admin/Settings.php:188
+#: includes/Admin/Settings.php:190
 msgid "Weak"
 msgstr ""
 
-#: includes/Admin/Settings.php:189
+#: includes/Admin/Settings.php:191
 msgid "Fair"
 msgstr ""
 
-#: includes/Admin/Settings.php:190
+#: includes/Admin/Settings.php:192
 msgid "Good"
 msgstr ""
 
-#: includes/Admin/Settings.php:191
+#: includes/Admin/Settings.php:193
 msgid "Strong"
 msgstr ""
 
-#: includes/Admin/Settings.php:192
+#: includes/Admin/Settings.php:194
 msgid "Longer is what helps most — try four or five unrelated words."
 msgstr ""
 
-#: includes/Admin/Settings.php:193
+#: includes/Admin/Settings.php:195
 msgid "Mixing in a capital, a digit or a symbol adds a little more."
 msgstr ""
 
-#: includes/Admin/Settings.php:255
+#: includes/Admin/Settings.php:258
 msgid "Backup settings saved."
 msgstr ""
 
-#: includes/Admin/Settings.php:256
+#: includes/Admin/Settings.php:259
 msgid "Backup started. It runs in the background — progress is shown below."
 msgstr ""
 
-#: includes/Admin/Settings.php:257
+#: includes/Admin/Settings.php:260
 msgid "The backup could not be started. Check that this site is still connected to your provider, then try again."
 msgstr ""
 
-#: includes/Admin/Settings.php:258
+#: includes/Admin/Settings.php:261
 msgid "Backup cancelled. Its temporary files have been removed and your provider has been told."
 msgstr ""
 
-#: includes/Admin/Settings.php:259
+#: includes/Admin/Settings.php:262
 msgid "There was no backup running to cancel."
 msgstr ""
 
-#: includes/Admin/Settings.php:260
+#: includes/Admin/Settings.php:263
 msgid "Malware scan started. It runs across several scheduled ticks and can take a while on a large site."
 msgstr ""
 
-#: includes/Admin/Settings.php:261
+#: includes/Admin/Settings.php:264
 msgid "The scan could not be started. Check that this site is still connected to your provider, then try again."
 msgstr ""
 
-#: includes/Admin/Settings.php:262
+#: includes/Admin/Settings.php:265
 msgid "New credentials generated. Hand the new connect string to your provider — the old one no longer works."
 msgstr ""
 
-#: includes/Admin/Settings.php:263
+#: includes/Admin/Settings.php:266
 msgid "Sign-in setting saved."
 msgstr ""
 
-#: includes/Admin/Settings.php:297
-msgid "Streaming (zlib)"
+#: includes/Admin/Settings.php:267
+msgid "Site activity setting saved."
 msgstr ""
 
-#: includes/Admin/Settings.php:301
-msgid "ZipArchive"
+#: includes/Admin/Settings.php:268
+msgid "Form check setting saved."
 msgstr ""
 
 #: includes/Admin/Settings.php:302
-msgid "Works, but rewrites the archive as it grows — slower on large sites than the zlib path."
-msgstr ""
-
-#: includes/Admin/Settings.php:305 includes/Admin/Settings.php:333
-msgid "Unavailable"
+msgid "Streaming (zlib)"
 msgstr ""
 
 #: includes/Admin/Settings.php:306
+msgid "ZipArchive"
+msgstr ""
+
+#: includes/Admin/Settings.php:307
+msgid "Works, but rewrites the archive as it grows — slower on large sites than the zlib path."
+msgstr ""
+
+#: includes/Admin/Settings.php:310 includes/Admin/Settings.php:338
+msgid "Unavailable"
+msgstr ""
+
+#: includes/Admin/Settings.php:311
 msgid "Neither zlib nor the zip extension is installed, so no archive can be built."
 msgstr ""
 
-#: includes/Admin/Settings.php:314
+#: includes/Admin/Settings.php:319
 msgid "Plugin version"
 msgstr ""
 
-#: includes/Admin/Settings.php:320
+#: includes/Admin/Settings.php:325
 msgid "WordPress"
 msgstr ""
 
-#: includes/Admin/Settings.php:326
+#: includes/Admin/Settings.php:331
 msgid "PHP"
 msgstr ""
 
-#: includes/Admin/Settings.php:328
+#: includes/Admin/Settings.php:333
 msgid "This plugin needs PHP 7.4 or newer."
 msgstr ""
 
-#: includes/Admin/Settings.php:332
+#: includes/Admin/Settings.php:337
 msgid "Backup encryption"
 msgstr ""
 
-#: includes/Admin/Settings.php:333
+#: includes/Admin/Settings.php:338
 msgid "Available"
 msgstr ""
 
-#: includes/Admin/Settings.php:334
+#: includes/Admin/Settings.php:339
 msgid "The sodium extension is missing, so backups cannot be encrypted — and are therefore not taken."
 msgstr ""
 
-#: includes/Admin/Settings.php:338
+#: includes/Admin/Settings.php:343
 msgid "Archiving"
 msgstr ""
 
-#: includes/Admin/Settings.php:344
+#: includes/Admin/Settings.php:349
 msgid "WP-Cron"
 msgstr ""
 
-#: includes/Admin/Settings.php:345
+#: includes/Admin/Settings.php:350
 msgid "Disabled"
 msgstr ""
 
-#: includes/Admin/Settings.php:345
+#: includes/Admin/Settings.php:350
 msgid "Enabled"
 msgstr ""
 
-#: includes/Admin/Settings.php:346
+#: includes/Admin/Settings.php:351
 msgid "Backups and scans run as background tasks, so a real cron job must be calling wp-cron.php — otherwise they never start."
 msgstr ""
 
-#: includes/Admin/Settings.php:383 includes/Admin/Settings.php:586
+#: includes/Admin/Settings.php:388 includes/Admin/Settings.php:628
 msgid "Insufficient permissions."
 msgstr ""
 
@@ -222,567 +242,599 @@ msgstr ""
 msgid "Send a help request to %s? Everyone on their team will be notified that this site needs attention."
 msgstr ""
 
-#: includes/Admin/views/settings.php:1001
-msgid "Anything we should know"
+#: includes/Admin/views/settings.php:100
+msgid "Connected to %s"
 msgstr ""
 
-#: includes/Admin/views/settings.php:1008
-msgid "We will be told this site is %s, which WordPress and PHP version it runs, and the address above. Nothing else is sent, and no key is shared."
+#: includes/Admin/views/settings.php:1003
+msgid "Regenerate credentials"
 msgstr ""
 
-#: includes/Admin/views/settings.php:1015
-msgid "Ask Bulwarden"
+#: includes/Admin/views/settings.php:1026
+msgid "Rather not do it yourself?"
 msgstr ""
 
 #: includes/Admin/views/settings.php:1027
-msgid "Sent by the hub that manages this site. Read-only here."
+msgid "Tell Bulwarden about this site and somebody will get back to you."
 msgstr ""
 
-#: includes/Admin/views/settings.php:1033
-msgid "Provider logo"
+#: includes/Admin/views/settings.php:1032
+msgid "This plugin is the site half of a managed service: on its own it waits to be told what to do. If you would like somebody to look after this site for you, send us a note and we will reply by email."
 msgstr ""
 
-#: includes/Admin/views/settings.php:104
+#: includes/Admin/views/settings.php:1039
+msgid "Your last request is on its way. You can send another in %s."
+msgstr ""
+
+#: includes/Admin/views/settings.php:1049
+msgid "Reply to"
+msgstr ""
+
+#: includes/Admin/views/settings.php:105
 msgid "Connected to your provider"
 msgstr ""
 
-#: includes/Admin/views/settings.php:1054
-msgid "Your provider has turned off the Support widget on this site’s dashboard."
+#: includes/Admin/views/settings.php:1056
+msgid "Anything we should know"
 msgstr ""
 
-#: includes/Admin/views/settings.php:106
+#: includes/Admin/views/settings.php:1063
+msgid "We will be told this site is %s, which WordPress and PHP version it runs, and the address above. Nothing else is sent, and no key is shared."
+msgstr ""
+
+#: includes/Admin/views/settings.php:107
 msgid "Not connected yet"
 msgstr ""
 
-#: includes/Admin/views/settings.php:1064
+#: includes/Admin/views/settings.php:1070
+msgid "Ask Bulwarden"
+msgstr ""
+
+#: includes/Admin/views/settings.php:1082
+msgid "Sent by the hub that manages this site. Read-only here."
+msgstr ""
+
+#: includes/Admin/views/settings.php:1088
+msgid "Provider logo"
+msgstr ""
+
+#: includes/Admin/views/settings.php:1109
+msgid "Your provider has turned off the Support widget on this site’s dashboard."
+msgstr ""
+
+#: includes/Admin/views/settings.php:1119
 msgid "This server"
 msgstr ""
 
-#: includes/Admin/views/settings.php:1065
+#: includes/Admin/views/settings.php:1120
 msgid "What backups and scans have to work with here."
 msgstr ""
 
-#: includes/Admin/views/settings.php:129
+#: includes/Admin/views/settings.php:130
 msgid "Connect this site to your provider"
 msgstr ""
 
-#: includes/Admin/views/settings.php:130
+#: includes/Admin/views/settings.php:131
 msgid "Copy the connect string and paste it into your provider’s “Connect a site” form. Nothing leaves this site until you do."
 msgstr ""
 
-#: includes/Admin/views/settings.php:131
+#: includes/Admin/views/settings.php:132
 msgid "Paired. Your provider can now monitor this site and start backups and scans."
 msgstr ""
 
-#: includes/Admin/views/settings.php:133
+#: includes/Admin/views/settings.php:134
 msgid "Get the connect string"
 msgstr ""
 
-#: includes/Admin/views/settings.php:136
+#: includes/Admin/views/settings.php:137
 msgid "Set an encryption passphrase"
 msgstr ""
 
-#: includes/Admin/views/settings.php:137
+#: includes/Admin/views/settings.php:138
 msgid "Backups are encrypted on this server before they are uploaded. Your provider never sees the passphrase — and cannot restore without it."
 msgstr ""
 
-#: includes/Admin/views/settings.php:138
+#: includes/Admin/views/settings.php:139
 msgid "Set. Backups are encrypted here before they leave the server."
 msgstr ""
 
-#: includes/Admin/views/settings.php:140
+#: includes/Admin/views/settings.php:141
 msgid "Set the passphrase"
 msgstr ""
 
-#: includes/Admin/views/settings.php:143
+#: includes/Admin/views/settings.php:144
 msgid "Take the first backup"
 msgstr ""
 
-#: includes/Admin/views/settings.php:144
+#: includes/Admin/views/settings.php:145
 msgid "Run one now to confirm the whole chain works end to end, rather than finding out when you need it."
 msgstr ""
 
-#: includes/Admin/views/settings.php:145
+#: includes/Admin/views/settings.php:146
 msgid "Done. This site has a backup stored with your provider."
 msgstr ""
 
-#: includes/Admin/views/settings.php:147
+#: includes/Admin/views/settings.php:148
 msgid "Go to backups"
 msgstr ""
 
-#: includes/Admin/views/settings.php:160
+#: includes/Admin/views/settings.php:161
 msgid "Finish setting up"
 msgstr ""
 
-#: includes/Admin/views/settings.php:161
+#: includes/Admin/views/settings.php:162
 msgid "Three steps, once. This panel disappears when they are done."
 msgstr ""
 
-#: includes/Admin/views/settings.php:192
+#: includes/Admin/views/settings.php:184
+msgid "No provider and no hub account yet? Start a free trial on the Bulwarden hub — you will get an email to set your password — then choose “Connect a site” there and paste the connect string."
+msgstr ""
+
+#: includes/Admin/views/settings.php:200
 msgid "Status at a glance"
 msgstr ""
 
-#: includes/Admin/views/settings.php:200 includes/Admin/views/settings.php:874
+#: includes/Admin/views/settings.php:208 includes/Admin/views/settings.php:885
 msgid "Connection"
 msgstr ""
 
-#: includes/Admin/views/settings.php:201
+#: includes/Admin/views/settings.php:209
 msgid "Connected"
 msgstr ""
 
-#: includes/Admin/views/settings.php:201
+#: includes/Admin/views/settings.php:209
 msgid "Not paired"
 msgstr ""
 
-#: includes/Admin/views/settings.php:203
+#: includes/Admin/views/settings.php:211
 msgid "Managed remotely"
 msgstr ""
 
-#: includes/Admin/views/settings.php:204
+#: includes/Admin/views/settings.php:212
 msgid "Waiting for a hub"
 msgstr ""
 
-#: includes/Admin/views/settings.php:210 includes/Admin/views/settings.php:401
+#: includes/Admin/views/settings.php:218 includes/Admin/views/settings.php:412
 msgid "Encryption"
 msgstr ""
 
-#: includes/Admin/views/settings.php:211
+#: includes/Admin/views/settings.php:219
 msgid "Passphrase set"
 msgstr ""
 
-#: includes/Admin/views/settings.php:211
+#: includes/Admin/views/settings.php:219
 msgid "No passphrase"
 msgstr ""
 
-#: includes/Admin/views/settings.php:213
+#: includes/Admin/views/settings.php:221
 msgid "Held on this server only"
 msgstr ""
 
-#: includes/Admin/views/settings.php:214
+#: includes/Admin/views/settings.php:222
 msgid "Required before a backup"
 msgstr ""
 
-#: includes/Admin/views/settings.php:220
+#: includes/Admin/views/settings.php:228
 msgid "Running now"
 msgstr ""
 
-#: includes/Admin/views/settings.php:229 includes/Admin/views/settings.php:278 includes/Admin/views/settings.php:830
+#: includes/Admin/views/settings.php:237 includes/Admin/views/settings.php:286 includes/Admin/views/settings.php:841
 msgid "%s ago"
 msgstr ""
 
-#: includes/Admin/views/settings.php:237 includes/Admin/views/settings.php:506
+#: includes/Admin/views/settings.php:245 includes/Admin/views/settings.php:517
 msgid "None yet"
 msgstr ""
 
-#: includes/Admin/views/settings.php:238
+#: includes/Admin/views/settings.php:246
 msgid "Nothing stored to restore from"
 msgstr ""
 
-#: includes/Admin/views/settings.php:244
+#: includes/Admin/views/settings.php:252
 msgid "Last backup"
 msgstr ""
 
-#: includes/Admin/views/settings.php:252
+#: includes/Admin/views/settings.php:260
 msgid "Scanning now"
 msgstr ""
 
-#: includes/Admin/views/settings.php:253
+#: includes/Admin/views/settings.php:261
 msgid "Running in the background"
 msgstr ""
 
-#: includes/Admin/views/settings.php:260 includes/Admin/views/settings.php:658
+#: includes/Admin/views/settings.php:268 includes/Admin/views/settings.php:669
 msgid "%s critical finding"
 msgid_plural "%s critical findings"
 msgstr[0] ""
 msgstr[1] ""
 
-#: includes/Admin/views/settings.php:267 includes/Admin/views/settings.php:666
+#: includes/Admin/views/settings.php:275 includes/Admin/views/settings.php:677
 msgid "%s warning"
 msgid_plural "%s warnings"
 msgstr[0] ""
 msgstr[1] ""
 
-#: includes/Admin/views/settings.php:272
+#: includes/Admin/views/settings.php:280
 msgid "Nothing found"
 msgstr ""
 
-#: includes/Admin/views/settings.php:286
+#: includes/Admin/views/settings.php:294
 msgid "Never"
 msgstr ""
 
-#: includes/Admin/views/settings.php:287
+#: includes/Admin/views/settings.php:295
 msgid "This site has not been scanned"
 msgstr ""
 
-#: includes/Admin/views/settings.php:293 includes/Admin/views/settings.php:599
+#: includes/Admin/views/settings.php:301 includes/Admin/views/settings.php:610
 msgid "Malware scan"
 msgstr ""
 
-#: includes/Admin/views/settings.php:308
-msgid "Built in"
+#: includes/Admin/views/settings.php:317
+msgid "Not received yet"
 msgstr ""
 
-#: includes/Admin/views/settings.php:309
-msgid "No update received from your provider yet"
+#: includes/Admin/views/settings.php:319
+msgid "Fetched from your provider before the next scan"
 msgstr ""
 
-#: includes/Admin/views/settings.php:318
+#: includes/Admin/views/settings.php:320
+msgid "Sent by your provider once the site is connected"
+msgstr ""
+
+#: includes/Admin/views/settings.php:329
 msgid "%s added"
 msgid_plural "%s added"
 msgstr[0] ""
 msgstr[1] ""
 
-#: includes/Admin/views/settings.php:325
+#: includes/Admin/views/settings.php:336
 msgid "%s withdrawn"
 msgid_plural "%s withdrawn"
 msgstr[0] ""
 msgstr[1] ""
 
-#: includes/Admin/views/settings.php:333
+#: includes/Admin/views/settings.php:344
 msgid "Updated %s ago"
 msgstr ""
 
-#: includes/Admin/views/settings.php:338
+#: includes/Admin/views/settings.php:349
 msgid "Matching your provider's current list"
 msgstr ""
 
-#: includes/Admin/views/settings.php:344
+#: includes/Admin/views/settings.php:355
 msgid "Scan signatures"
 msgstr ""
 
-#: includes/Admin/views/settings.php:366
+#: includes/Admin/views/settings.php:377
 msgid "Backups"
 msgstr ""
 
-#: includes/Admin/views/settings.php:367
+#: includes/Admin/views/settings.php:378
 msgid "A full copy of the database and every file, encrypted here before it is uploaded."
 msgstr ""
 
-#: includes/Admin/views/settings.php:374
+#: includes/Admin/views/settings.php:385
 msgid "Back up now"
 msgstr ""
 
-#: includes/Admin/views/settings.php:386
+#: includes/Admin/views/settings.php:397
 msgid "Backups are uploaded to your provider, so this site has to be paired first."
 msgstr ""
 
-#: includes/Admin/views/settings.php:393
+#: includes/Admin/views/settings.php:404
 msgid "Set an encryption passphrase below before running a backup — it is what makes the uploaded copy readable only by you."
 msgstr ""
 
-#: includes/Admin/views/settings.php:399
+#: includes/Admin/views/settings.php:410
 msgid "Database"
 msgstr ""
 
-#: includes/Admin/views/settings.php:400
+#: includes/Admin/views/settings.php:411
 msgid "Files"
 msgstr ""
 
-#: includes/Admin/views/settings.php:402
+#: includes/Admin/views/settings.php:413
 msgid "Upload"
 msgstr ""
 
-#: includes/Admin/views/settings.php:479
+#: includes/Admin/views/settings.php:490
 msgid "Cancel backup"
 msgstr ""
 
-#: includes/Admin/views/settings.php:482
+#: includes/Admin/views/settings.php:493
 msgid "Run log"
 msgstr ""
 
-#: includes/Admin/views/settings.php:483
+#: includes/Admin/views/settings.php:494
 msgid "Nothing logged for this run."
 msgstr ""
 
-#: includes/Admin/views/settings.php:491
+#: includes/Admin/views/settings.php:502
 msgid "Last successful backup"
 msgstr ""
 
-#: includes/Admin/views/settings.php:498
+#: includes/Admin/views/settings.php:509
 msgid "%1$s ago · %2$s"
 msgstr ""
 
-#: includes/Admin/views/settings.php:511
+#: includes/Admin/views/settings.php:522
 msgid "Where it goes"
 msgstr ""
 
-#: includes/Admin/views/settings.php:1026 includes/Admin/views/settings.php:514
+#: includes/Admin/views/settings.php:1081 includes/Admin/views/settings.php:525
 msgid "Your provider"
 msgstr ""
 
-#: includes/Admin/views/settings.php:517
+#: includes/Admin/views/settings.php:528
 msgid "Nowhere yet — this site is not paired"
 msgstr ""
 
-#: includes/Admin/views/settings.php:528
+#: includes/Admin/views/settings.php:539
 msgid "Encryption passphrase"
 msgstr ""
 
-#: includes/Admin/views/settings.php:532
+#: includes/Admin/views/settings.php:543
 msgid "•••••••• — set, leave blank to keep"
 msgstr ""
 
-#: includes/Admin/views/settings.php:532
+#: includes/Admin/views/settings.php:543
 msgid "Enter a strong passphrase"
 msgstr ""
 
-#: includes/Admin/views/settings.php:534 includes/Admin/views/settings.php:535 includes/Admin/views/settings.php:911 includes/Admin/views/settings.php:912
+#: includes/Admin/views/settings.php:545 includes/Admin/views/settings.php:546 includes/Admin/views/settings.php:922 includes/Admin/views/settings.php:923
 msgid "Show"
 msgstr ""
 
-#: includes/Admin/views/settings.php:535 includes/Admin/views/settings.php:912
+#: includes/Admin/views/settings.php:546 includes/Admin/views/settings.php:923
 msgid "Hide"
 msgstr ""
 
-#: includes/Admin/views/settings.php:554
+#: includes/Admin/views/settings.php:565
 msgid "Stored only on this site and never sent anywhere — which is also why nobody, including your provider, can recover a backup without it."
 msgstr ""
 
-#: includes/Admin/views/settings.php:555
+#: includes/Admin/views/settings.php:566
 msgid "Length beats punctuation: four unrelated words are far harder to break than a short password with symbols in it, and much easier to write down and keep somewhere safe."
 msgstr ""
 
-#: includes/Admin/views/settings.php:557
+#: includes/Admin/views/settings.php:568
 msgid "Changing it makes existing backups unreadable unless you keep the old one."
 msgstr ""
 
-#: includes/Admin/views/settings.php:564
+#: includes/Admin/views/settings.php:575
 msgid "Excluded folders"
 msgstr ""
 
-#: includes/Admin/views/settings.php:578
+#: includes/Admin/views/settings.php:589
 msgid "Add a folder"
 msgstr ""
 
-#: includes/Admin/views/settings.php:580
+#: includes/Admin/views/settings.php:591
 msgid "Paths relative to the site root, usually caches and other backup plugins’ archives. Everything here — including the pre-filled defaults — can be edited or removed."
 msgstr ""
 
-#: includes/Admin/views/settings.php:582
+#: includes/Admin/views/settings.php:593
 msgid "Always excluded:"
 msgstr ""
 
-#: includes/Admin/views/settings.php:590
+#: includes/Admin/views/settings.php:601
 msgid "Save backup settings"
 msgstr ""
 
-#: includes/Admin/views/settings.php:600
+#: includes/Admin/views/settings.php:611
 msgid "Checks WordPress and WordPress.org plugins against their published files, then reads the rest of the site for known malware patterns."
 msgstr ""
 
-#: includes/Admin/views/settings.php:607
+#: includes/Admin/views/settings.php:618
 msgid "Scan now"
 msgstr ""
 
-#: includes/Admin/views/settings.php:618
+#: includes/Admin/views/settings.php:629
 msgid "Scan results are reported to your provider, so this site has to be paired first."
 msgstr ""
 
-#: includes/Admin/views/settings.php:628
+#: includes/Admin/views/settings.php:639
 msgid "Scanning…"
 msgstr ""
 
-#: includes/Admin/views/settings.php:634
+#: includes/Admin/views/settings.php:645
 msgid "Verifying core and plugin files"
 msgstr ""
 
-#: includes/Admin/views/settings.php:637
+#: includes/Admin/views/settings.php:648
 msgid "%s files read so far"
 msgstr ""
 
-#: includes/Admin/views/settings.php:64
+#: includes/Admin/views/settings.php:65
 msgid "Critical"
 msgstr ""
 
-#: includes/Admin/views/settings.php:644
+#: includes/Admin/views/settings.php:655
 msgid "A full-site walk outlives a single page request, so the scan runs across several scheduled ticks. Reload this page for progress."
 msgstr ""
 
-#: includes/Admin/views/settings.php:65
+#: includes/Admin/views/settings.php:66
 msgid "Warning"
 msgstr ""
 
-#: includes/Admin/views/settings.php:66
+#: includes/Admin/views/settings.php:67
 msgid "Notice"
 msgstr ""
 
-#: includes/Admin/views/settings.php:671
+#: includes/Admin/views/settings.php:682
 msgid "Nothing suspicious found"
 msgstr ""
 
-#: includes/Admin/views/settings.php:680
+#: includes/Admin/views/settings.php:691
 msgid "Scanned %1$s ago · %2$s files read · %3$s verified against WordPress.org"
 msgstr ""
 
-#: includes/Admin/views/settings.php:700
+#: includes/Admin/views/settings.php:711
 msgid "%s plugin or theme publishes no checksums, so its files could not be compared against an original. That is normal for premium and bespoke code — it is reported so coverage is stated honestly, not because anything is wrong."
 msgid_plural "%s plugins or themes publish no checksums, so their files could not be compared against an original. That is normal for premium and bespoke code — it is reported so coverage is stated honestly, not because anything is wrong."
 msgstr[0] ""
 msgstr[1] ""
 
-#: includes/Admin/views/settings.php:739
+#: includes/Admin/views/settings.php:750
 msgid "What was found (%s category)"
 msgid_plural "What was found (%s categories)"
 msgstr[0] ""
 msgstr[1] ""
 
-#: includes/Admin/views/settings.php:765
+#: includes/Admin/views/settings.php:776
 msgid "…and %s more file"
 msgid_plural "…and %s more files"
 msgstr[0] ""
 msgstr[1] ""
 
-#: includes/Admin/views/settings.php:776
+#: includes/Admin/views/settings.php:787
 msgid "A file that no longer matches its published release is a fact, not a verdict — a caching plugin rewriting a stylesheet looks the same here as code someone added. Your provider’s dashboard shows the actual differences."
 msgstr ""
 
-#: includes/Admin/views/settings.php:780
+#: includes/Admin/views/settings.php:791
 msgid "This site has not been scanned yet."
 msgstr ""
 
-#: includes/Admin/views/settings.php:788
+#: includes/Admin/views/settings.php:799
 msgid "Activity log"
 msgstr ""
 
-#: includes/Admin/views/settings.php:789
+#: includes/Admin/views/settings.php:800
 msgid "Everything this plugin did or was asked to do on this site, kept locally."
 msgstr ""
 
-#: includes/Admin/views/settings.php:795
+#: includes/Admin/views/settings.php:806
 msgid "Nothing recorded yet."
 msgstr ""
 
-#: includes/Admin/views/settings.php:800
+#: includes/Admin/views/settings.php:811
 msgid "When"
 msgstr ""
 
-#: includes/Admin/views/settings.php:801
+#: includes/Admin/views/settings.php:812
 msgid "Action"
 msgstr ""
 
-#: includes/Admin/views/settings.php:802
+#: includes/Admin/views/settings.php:813
 msgid "By"
 msgstr ""
 
-#: includes/Admin/views/settings.php:803
+#: includes/Admin/views/settings.php:814
 msgid "Details"
 msgstr ""
 
-#: includes/Admin/views/settings.php:83
+#: includes/Admin/views/settings.php:84
 msgid "Protecting %1$s · version %2$s"
 msgstr ""
 
-#: includes/Admin/views/settings.php:875
+#: includes/Admin/views/settings.php:886
 msgid "How your provider proves it is allowed to manage this site."
 msgstr ""
 
-#: includes/Admin/views/settings.php:881
+#: includes/Admin/views/settings.php:892
 msgid "Connect string"
 msgstr ""
 
-#: includes/Admin/views/settings.php:886 includes/Admin/views/settings.php:901 includes/Admin/views/settings.php:914
+#: includes/Admin/views/settings.php:897 includes/Admin/views/settings.php:912 includes/Admin/views/settings.php:925
 msgid "Copied"
 msgstr ""
 
-#: includes/Admin/views/settings.php:886 includes/Admin/views/settings.php:901 includes/Admin/views/settings.php:914
+#: includes/Admin/views/settings.php:897 includes/Admin/views/settings.php:912 includes/Admin/views/settings.php:925
 msgid "Copy"
 msgstr ""
 
-#: includes/Admin/views/settings.php:888
+#: includes/Admin/views/settings.php:899
 msgid "Paste this one value into your provider’s “Connect a site” form and every field fills itself in."
 msgstr ""
 
-#: includes/Admin/views/settings.php:894
+#: includes/Admin/views/settings.php:905
 msgid "Enter the credentials by hand instead"
 msgstr ""
 
-#: includes/Admin/views/settings.php:896
+#: includes/Admin/views/settings.php:907
 msgid "API key"
 msgstr ""
 
-#: includes/Admin/views/settings.php:906
+#: includes/Admin/views/settings.php:917
 msgid "Secret"
 msgstr ""
 
-#: includes/Admin/views/settings.php:916
+#: includes/Admin/views/settings.php:927
 msgid "Treat the secret like a password: it is what signs every request between this site and your provider."
 msgstr ""
 
-#: includes/Admin/views/settings.php:932
+#: includes/Admin/views/settings.php:943
 msgid "One-click sign-in"
 msgstr ""
 
-#: includes/Admin/views/settings.php:936
+#: includes/Admin/views/settings.php:947
 msgid "Let your provider open this site’s admin as an administrator with one click"
 msgstr ""
 
-#: includes/Admin/views/settings.php:938
+#: includes/Admin/views/settings.php:949
 msgid "Each sign-in uses a link that works once, for one minute, and is written to the activity log below with the account it used. Untick to require a password like anyone else."
 msgstr ""
 
-#: includes/Admin/views/settings.php:939
+#: includes/Admin/views/settings.php:950 includes/Admin/views/settings.php:971 includes/Admin/views/settings.php:994
 msgid "Save"
 msgstr ""
 
-#: includes/Admin/views/settings.php:944
+#: includes/Admin/views/settings.php:964
+msgid "Site activity"
+msgstr ""
+
+#: includes/Admin/views/settings.php:968
+msgid "Record what happens on this site and share it with your provider"
+msgstr ""
+
+#: includes/Admin/views/settings.php:970
+msgid "Sign-ins, new and deleted accounts, role and password changes, plugin, theme and WordPress updates, published and deleted content, changes to key settings and file editor saves, with the account and a shortened IP address. Passwords are never recorded, failed sign-ins are only counted, and entries are kept for 90 days. Untick to stop recording."
+msgstr ""
+
+#: includes/Admin/views/settings.php:987
+msgid "Form checks"
+msgstr ""
+
+#: includes/Admin/views/settings.php:991
+msgid "Let your provider check that this site’s email and forms still work"
+msgstr ""
+
+#: includes/Admin/views/settings.php:993
+msgid "Your provider can send a short check email from this site to its own address, and, for forms they have switched on, submit a test entry named “Bulwarden form check”. During a test every email the form sends goes to your provider’s check address instead of its usual recipients, and the test entry is deleted straight afterwards. Forms that take payments are never tested. Other things a form does when submitted, such as adding a contact to a mailing list, do happen. Untick to stop both; your provider still sees which forms exist and when they were last used."
+msgstr ""
+
+#: includes/Admin/views/settings.php:999
 msgid "Regenerating issues a new key and secret. Anyone holding the old pair — including your provider — is disconnected until you hand over the new connect string."
 msgstr ""
 
-#: includes/Admin/views/settings.php:948
-msgid "Regenerate credentials"
-msgstr ""
-
-#: includes/Admin/views/settings.php:971
-msgid "No maintenance provider?"
-msgstr ""
-
-#: includes/Admin/views/settings.php:972
-msgid "Tell Bulwarden about this site and somebody will get back to you."
-msgstr ""
-
-#: includes/Admin/views/settings.php:977
-msgid "This plugin is the site half of a managed service: on its own it waits to be told what to do. If nobody looks after this site yet, send us a note and we will reply by email."
-msgstr ""
-
-#: includes/Admin/views/settings.php:984
-msgid "Your last request is on its way. You can send another in %s."
-msgstr ""
-
-#: includes/Admin/views/settings.php:99
-msgid "Connected to %s"
-msgstr ""
-
-#: includes/Admin/views/settings.php:994
-msgid "Reply to"
-msgstr ""
-
-#: includes/Admin/views/support-card.php:102
+#: includes/Admin/views/support-card.php:109
 msgid "What do you need help with? (optional)"
 msgstr ""
 
-#: includes/Admin/views/support-card.php:110
+#: includes/Admin/views/support-card.php:117
 msgid "Optional: what is going wrong?"
 msgstr ""
 
-#: includes/Admin/views/support-card.php:112
+#: includes/Admin/views/support-card.php:119
 msgid "Request help"
 msgstr ""
 
-#: includes/Admin/views/support-card.php:120
+#: includes/Admin/views/support-card.php:127
 msgid "A request was just sent — you can send another in %d minute."
 msgid_plural "A request was just sent — you can send another in %d minutes."
 msgstr[0] ""
 msgstr[1] ""
 
-#: includes/Admin/views/support-card.php:139
+#: includes/Admin/views/support-card.php:146
 msgid "Email:"
 msgstr ""
 
-#: includes/Admin/views/support-card.php:155
+#: includes/Admin/views/support-card.php:162
 msgid "Phone:"
 msgstr ""
 
-#: includes/Admin/views/support-card.php:169
+#: includes/Admin/views/support-card.php:176
 msgid "Support contact details have not been set up yet. Check back soon."
 msgstr ""
 
@@ -794,112 +846,136 @@ msgstr ""
 msgid "This site is maintained by %s."
 msgstr ""
 
-#: includes/Admin/views/support-card.php:71
+#: includes/Admin/views/support-card.php:78
 msgid "Ask whoever administers this site to finish connecting it."
 msgstr ""
 
-#: includes/Admin/views/support-card.php:80
+#: includes/Admin/views/support-card.php:87
 msgid "Contact support"
 msgstr ""
 
-#: includes/Backup/Backup_Manager.php:110
-msgid "The hub did not accept the backup request."
-msgstr ""
-
-#: includes/Backup/Backup_Manager.php:119
-msgid "A backup is already running on this site."
-msgstr ""
-
-#: includes/Backup/Backup_Manager.php:70
+#: includes/Backup/Backup_Manager.php:310
 msgid "This site is already busy with a backup or restore."
 msgstr ""
 
-#: includes/Backup/Backup_Manager.php:78
+#: includes/Backup/Backup_Manager.php:318
 msgid "This site is not connected to a hub yet, so it cannot start a backup. Connect it in the hub first."
 msgstr ""
 
-#: includes/Backup/Backup_Manager.php:81 includes/Scan/Scan_Reporter.php:113 includes/Support/Help_Request.php:89
+#: includes/Backup/Backup_Manager.php:321 includes/Scan/Scan_Reporter.php:113 includes/Support/Help_Request.php:89
 msgid "Client credentials are missing."
 msgstr ""
 
-#: includes/Backup/Backup_Status.php:173
+#: includes/Backup/Backup_Manager.php:350
+msgid "The hub did not accept the backup request."
+msgstr ""
+
+#: includes/Backup/Backup_Manager.php:360
+msgid "WordPress did not queue the backup, so it was not started. Try again in a minute."
+msgstr ""
+
+#: includes/Backup/Backup_Manager.php:362
+msgid "A backup is already running on this site."
+msgstr ""
+
+#: includes/Backup/Backup_Status.php:175
 msgid "Cancelled by admin."
 msgstr ""
 
-#: includes/Backup/Backup_Status.php:258 includes/Restore/Restore_Status.php:975
+#: includes/Backup/Backup_Status.php:304 includes/Restore/Restore_Status.php:976
 msgid "Starting…"
 msgstr ""
 
-#: includes/Backup/Backup_Status.php:259
+#: includes/Backup/Backup_Status.php:305
 msgid "Dumping the database…"
 msgstr ""
 
-#: includes/Backup/Backup_Status.php:260
+#: includes/Backup/Backup_Status.php:306
 msgid "Archiving files…"
 msgstr ""
 
-#: includes/Backup/Backup_Status.php:261
+#: includes/Backup/Backup_Status.php:307
 msgid "Encrypting…"
 msgstr ""
 
-#: includes/Backup/Backup_Status.php:262
+#: includes/Backup/Backup_Status.php:308
 msgid "Uploading to your provider…"
 msgstr ""
 
-#: includes/Backup/Backup_Status.php:263 includes/Restore/Restore_Status.php:983
+#: includes/Backup/Backup_Status.php:309 includes/Restore/Restore_Status.php:984
 msgid "Completed"
 msgstr ""
 
-#: includes/Backup/Backup_Status.php:264 includes/Restore/Restore_Status.php:984
+#: includes/Backup/Backup_Status.php:310 includes/Restore/Restore_Status.php:985
 msgid "Failed"
 msgstr ""
 
-#: includes/Backup/Backup_Status.php:265
+#: includes/Backup/Backup_Status.php:311
 msgid "Cancelled"
 msgstr ""
 
-#: includes/Client/Auth.php:66
+#: includes/Client/Auth.php:116
 msgid "Client is not provisioned."
 msgstr ""
 
-#: includes/Client/Auth.php:75
+#: includes/Client/Auth.php:125
 msgid "Missing authentication headers."
 msgstr ""
 
-#: includes/Client/Auth.php:81
+#: includes/Client/Auth.php:131
 msgid "Malformed request nonce."
 msgstr ""
 
-#: includes/Client/Auth.php:85
+#: includes/Client/Auth.php:135
 msgid "Unknown API key."
 msgstr ""
 
-#: includes/Client/Auth.php:89
+#: includes/Client/Auth.php:139
 msgid "Request timestamp outside allowed window."
 msgstr ""
 
-#: includes/Client/Auth.php:95
+#: includes/Client/Auth.php:151
+msgid "Unexpected query parameters on a signed request."
+msgstr ""
+
+#: includes/Client/Auth.php:157
 msgid "Invalid request signature."
 msgstr ""
 
-#: includes/Client/Auth.php:99
+#: includes/Client/Auth.php:68
 msgid "Request has already been used."
 msgstr ""
 
-#: includes/Client/Hub_Login.php:111
+#: includes/Client/Check_User.php:163
+msgid "An account called bulwarden-check already exists on this site and was not created by Bulwarden."
+msgstr ""
+
+#: includes/Client/Check_User.php:202
+msgid "This site has no Bulwarden check account."
+msgstr ""
+
+#: includes/Client/Check_User.php:205
+msgid "The Bulwarden check account can do more than read this site, so the site will not sign anybody in as it."
+msgstr ""
+
+#: includes/Client/Check_User.php:265
+msgid "This account is used by your maintenance provider for automatic checks and cannot sign in."
+msgstr ""
+
+#: includes/Client/Hub_Login.php:104
+msgid "One-click sign-in has been switched off on this site."
+msgstr ""
+
+#: includes/Client/Hub_Login.php:121
 msgid "No administrator account matches that request."
 msgstr ""
 
-#: includes/Client/Hub_Login.php:201
+#: includes/Client/Hub_Login.php:227
 msgid "Sign-in link not accepted"
 msgstr ""
 
-#: includes/Client/Hub_Login.php:269
+#: includes/Client/Hub_Login.php:336
 msgid "This sign-in link is not valid any more. Ask your maintenance provider for a fresh one."
-msgstr ""
-
-#: includes/Client/Hub_Login.php:98
-msgid "One-click sign-in has been switched off on this site."
 msgstr ""
 
 #: includes/Client/Mail_Monitor.php:283
@@ -914,127 +990,183 @@ msgstr ""
 msgid "PHP's mail() function"
 msgstr ""
 
-#: includes/Client/RestController.php:123
-msgid "Plugin files or theme stylesheets to update. Ignored for core."
+#: includes/Client/RestController.php:1263
+msgid "That callback address is not on the hub this site is paired with."
 msgstr ""
 
-#: includes/Client/RestController.php:285
-msgid "For action=clean: the paths to delete. Only paths the last scan reported are accepted."
+#: includes/Client/RestController.php:1289
+msgid "The branding push must be a JSON object."
 msgstr ""
 
-#: includes/Client/RestController.php:323
-msgid "Site-relative path to render, e.g. \"/\"."
-msgstr ""
-
-#: includes/Client/RestController.php:931
+#: includes/Client/RestController.php:1794
 msgid "This site is already busy with a backup or restore; nothing was changed."
 msgstr ""
 
-#: includes/Client/Security_Scanner.php:100
+#: includes/Client/RestController.php:205
+msgid "Plugin files or theme stylesheets to update. Ignored for core."
+msgstr ""
+
+#: includes/Client/RestController.php:401
+msgid "For action=clean: the paths to delete. Only paths the last scan reported are accepted."
+msgstr ""
+
+#: includes/Client/RestController.php:425
+msgid "Plugin file relative to the plugins folder, as the health inventory reports it."
+msgstr ""
+
+#: includes/Client/RestController.php:677
+msgid "Database finding paths (db:options/…, db:posts/…, db:users/…, db:cron/…). Only paths the last scan reported are accepted."
+msgstr ""
+
+#: includes/Client/RestController.php:709
+msgid "Kinds of database clutter to count or remove. A scan without kinds counts every kind; a clean without kinds removes nothing."
+msgstr ""
+
+#: includes/Client/RestController.php:750
+msgid "Site-relative path to render, e.g. \"/\"."
+msgstr ""
+
+#: includes/Client/Security_Scanner.php:108
 msgid "In-dashboard file editor is disabled."
 msgstr ""
 
-#: includes/Client/Security_Scanner.php:101
+#: includes/Client/Security_Scanner.php:109
 msgid "In-dashboard file editor is enabled (DISALLOW_FILE_EDIT not set)."
 msgstr ""
 
-#: includes/Client/Security_Scanner.php:112
+#: includes/Client/Security_Scanner.php:120
 msgid "A user named \"admin\" exists."
 msgstr ""
 
-#: includes/Client/Security_Scanner.php:113
+#: includes/Client/Security_Scanner.php:121
 msgid "No default \"admin\" username."
 msgstr ""
 
-#: includes/Client/Security_Scanner.php:135
+#: includes/Client/Security_Scanner.php:143
 msgid "Directory listing appears enabled for wp-includes."
 msgstr ""
 
-#: includes/Client/Security_Scanner.php:136
+#: includes/Client/Security_Scanner.php:144
 msgid "Directory listing is not exposed."
 msgstr ""
 
-#: includes/Client/Security_Scanner.php:147
+#: includes/Client/Security_Scanner.php:155
 msgid "PHP %s is current."
 msgstr ""
 
-#: includes/Client/Security_Scanner.php:148
+#: includes/Client/Security_Scanner.php:156
 msgid "PHP %s is outdated and may be unsupported."
 msgstr ""
 
-#: includes/Client/Security_Scanner.php:161
+#: includes/Client/Security_Scanner.php:169
 msgid "WordPress core update is available."
 msgstr ""
 
-#: includes/Client/Security_Scanner.php:162
+#: includes/Client/Security_Scanner.php:170
 msgid "WordPress core is up to date."
 msgstr ""
 
-#: includes/Client/Security_Scanner.php:176
+#: includes/Client/Security_Scanner.php:184
 msgid "XML-RPC is enabled (a common brute-force and DDoS vector)."
 msgstr ""
 
-#: includes/Client/Security_Scanner.php:177
+#: includes/Client/Security_Scanner.php:185
 msgid "XML-RPC is disabled."
 msgstr ""
 
-#: includes/Client/Security_Scanner.php:188
+#: includes/Client/Security_Scanner.php:196
 msgid "Database uses the default \"wp_\" table prefix."
 msgstr ""
 
-#: includes/Client/Security_Scanner.php:189
+#: includes/Client/Security_Scanner.php:197
 msgid "Database uses a custom table prefix."
 msgstr ""
 
-#: includes/Client/Security_Scanner.php:200
+#: includes/Client/Security_Scanner.php:208
 msgid "Admin and login pages are forced over HTTPS."
 msgstr ""
 
-#: includes/Client/Security_Scanner.php:201
+#: includes/Client/Security_Scanner.php:209
 msgid "Admin/login is not forced over HTTPS (FORCE_SSL_ADMIN not set)."
 msgstr ""
 
-#: includes/Client/Security_Scanner.php:214
+#: includes/Client/Security_Scanner.php:232
 msgid "WordPress security keys/salts are missing or use placeholder values."
 msgstr ""
 
-#: includes/Client/Security_Scanner.php:217
+#: includes/Client/Security_Scanner.php:235
 msgid "WordPress security keys/salts are configured."
 msgstr ""
 
-#: includes/Client/Security_Scanner.php:227
+#: includes/Client/Security_Scanner.php:245
 msgid "Open user registration is disabled."
 msgstr ""
 
-#: includes/Client/Security_Scanner.php:231
+#: includes/Client/Security_Scanner.php:249
 msgid "Open registration is enabled and new users default to Administrator."
 msgstr ""
 
-#: includes/Client/Security_Scanner.php:232
+#: includes/Client/Security_Scanner.php:250
 msgid "Open user registration is enabled."
 msgstr ""
 
-#: includes/Client/Security_Scanner.php:252 includes/Client/Security_Scanner.php:258
+#: includes/Client/Security_Scanner.php:270 includes/Client/Security_Scanner.php:276
 msgid "Public user listing via the REST API is restricted."
 msgstr ""
 
-#: includes/Client/Security_Scanner.php:257
+#: includes/Client/Security_Scanner.php:275
 msgid "Usernames are enumerable via the public REST API (wp/v2/users)."
 msgstr ""
 
-#: includes/Client/Security_Scanner.php:76
+#: includes/Client/Security_Scanner.php:299
+msgid "Pingbacks are accepted (a common spam and flooding vector)."
+msgstr ""
+
+#: includes/Client/Security_Scanner.php:300
+msgid "Pingbacks are not accepted."
+msgstr ""
+
+#: includes/Client/Security_Scanner.php:316
+msgid "The dashboard does not combine its scripts (CONCATENATE_SCRIPTS is false)."
+msgstr ""
+
+#: includes/Client/Security_Scanner.php:317
+msgid "The dashboard combines its scripts through load-scripts.php (CONCATENATE_SCRIPTS not set to false)."
+msgstr ""
+
+#: includes/Client/Security_Scanner.php:339
+msgid "No author archive can reveal a username."
+msgstr ""
+
+#: includes/Client/Security_Scanner.php:355
+msgid "Usernames can be found through ?author= addresses."
+msgstr ""
+
+#: includes/Client/Security_Scanner.php:356
+msgid "Addresses like ?author=1 do not reveal usernames."
+msgstr ""
+
+#: includes/Client/Security_Scanner.php:410
+msgid "Writable by every account on the server: %s"
+msgstr ""
+
+#: includes/Client/Security_Scanner.php:412
+msgid "Key files and folders are not writable by other accounts on the server."
+msgstr ""
+
+#: includes/Client/Security_Scanner.php:84
 msgid "Site is served over HTTPS."
 msgstr ""
 
-#: includes/Client/Security_Scanner.php:77
+#: includes/Client/Security_Scanner.php:85
 msgid "Site is not served over HTTPS."
 msgstr ""
 
-#: includes/Client/Security_Scanner.php:88
+#: includes/Client/Security_Scanner.php:96
 msgid "Debug output may be displayed publicly (WP_DEBUG_DISPLAY)."
 msgstr ""
 
-#: includes/Client/Security_Scanner.php:89
+#: includes/Client/Security_Scanner.php:97
 msgid "Debug output is not displayed publicly."
 msgstr ""
 
@@ -1046,79 +1178,79 @@ msgstr ""
 msgid "Update failed."
 msgstr ""
 
-#: includes/Restore/Restore_Status.php:976
+#: includes/Restore/Restore_Status.php:977
 msgid "Checking this site can be restored…"
 msgstr ""
 
-#: includes/Restore/Restore_Status.php:977
+#: includes/Restore/Restore_Status.php:978
 msgid "Downloading the backup…"
 msgstr ""
 
-#: includes/Restore/Restore_Status.php:978
+#: includes/Restore/Restore_Status.php:979
 msgid "Decrypting…"
 msgstr ""
 
-#: includes/Restore/Restore_Status.php:979
+#: includes/Restore/Restore_Status.php:980
 msgid "Restoring the database…"
 msgstr ""
 
-#: includes/Restore/Restore_Status.php:980
+#: includes/Restore/Restore_Status.php:981
 msgid "Restoring files…"
 msgstr ""
 
-#: includes/Restore/Restore_Status.php:981
+#: includes/Restore/Restore_Status.php:982
 msgid "Rewriting URLs…"
 msgstr ""
 
-#: includes/Restore/Restore_Status.php:982
+#: includes/Restore/Restore_Status.php:983
 msgid "Finishing up…"
 msgstr ""
 
-#: includes/Scan/File_Reader.php:116 includes/Support/Residue_Scanner.php:641
-msgid "That path resolves outside this site."
-msgstr ""
-
-#: includes/Scan/File_Reader.php:120
-msgid "That path is not a regular file."
-msgstr ""
-
-#: includes/Scan/File_Reader.php:129
-msgid "That file is %1$d bytes; the limit is %2$d."
-msgstr ""
-
-#: includes/Scan/File_Reader.php:143
-msgid "That file could not be read."
-msgstr ""
-
-#: includes/Scan/File_Reader.php:83
+#: includes/Scan/File_Reader.php:130
 msgid "No usable file path was given."
 msgstr ""
 
-#: includes/Scan/File_Reader.php:87
+#: includes/Scan/File_Reader.php:134
 msgid "That file is never readable."
 msgstr ""
 
-#: includes/Scan/File_Reader.php:93
+#: includes/Scan/File_Reader.php:140
 msgid "That file is not among the findings of the last scan."
 msgstr ""
 
-#: includes/Scan/Install_Watch.php:130
+#: includes/Scan/File_Reader.php:163 includes/Support/Residue_Scanner.php:710
+msgid "That path resolves outside this site."
+msgstr ""
+
+#: includes/Scan/File_Reader.php:167
+msgid "That path is not a regular file."
+msgstr ""
+
+#: includes/Scan/File_Reader.php:176
+msgid "That file is %1$d bytes; the limit is %2$d."
+msgstr ""
+
+#: includes/Scan/File_Reader.php:190
+msgid "That file could not be read."
+msgstr ""
+
+#: includes/Scan/Install_Watch.php:133
 msgid "Every five minutes"
 msgstr ""
 
-#: includes/Scan/Rule_Sync.php:155
+#: includes/Scan/Rule_Sync.php:282
 msgid "This site is not connected to a hub."
 msgstr ""
 
-#: includes/Scan/Rule_Sync.php:190
+#: includes/Scan/Rule_Sync.php:317
 msgid "The hub answered %d."
 msgstr ""
 
-#: includes/Scan/Rule_Sync.php:193
+#: includes/Scan/Rule_Sync.php:320
 msgid "The signature table was larger than this site will store."
 msgstr ""
 
-#: includes/Scan/Rule_Sync.php:198
+#: includes/Scan/Rule_Sync.php:325
 msgid "The hub sent a signature table this site could not read."
 msgstr ""
 
@@ -1130,7 +1262,7 @@ msgstr ""
 msgid "The hub did not accept the scan request."
 msgstr ""
 
-#: includes/Support/Help_Request.php:103 includes/Support/Intro_Request.php:134
+#: includes/Support/Help_Request.php:103 includes/Support/Intro_Request.php:172
 msgid "The request could not be prepared."
 msgstr ""
 
@@ -1150,96 +1282,124 @@ msgstr ""
 msgid "A help request from this site was sent a moment ago. Your provider already has it — please give them a little time to reply."
 msgstr ""
 
-#: includes/Support/Intro_Request.php:120
+#: includes/Support/Intro_Request.php:158
 msgid "This site is already connected to a maintenance provider — use the Request help button on the dashboard instead."
 msgstr ""
 
-#: includes/Support/Intro_Request.php:128
+#: includes/Support/Intro_Request.php:166
 msgid "A request from this site was sent a few minutes ago. It has arrived — please give us a little time to reply."
 msgstr ""
 
-#: includes/Support/Intro_Request.php:164
+#: includes/Support/Intro_Request.php:202
 msgid "Bulwarden did not accept the request. Please try again later, or email hello@bulwarden.net."
 msgstr ""
 
-#: includes/Support/Residue_Scanner.php:173
+#: includes/Support/Maintenance_Mode.php:442
+msgid "We will be back soon"
+msgstr ""
+
+#: includes/Support/Maintenance_Mode.php:443
+msgid "This website is undergoing maintenance at the moment. Please check back later."
+msgstr ""
+
+#: includes/Support/Maintenance_Mode.php:468
+msgid "Expected back: %s"
+msgstr ""
+
+#: includes/Support/Maintenance_Mode.php:507
+msgid "Maintenance mode is on"
+msgstr ""
+
+#: includes/Support/Maintenance_Mode.php:513
+msgid "Maintenance mode is on until %s"
+msgstr ""
+
+#: includes/Support/Maintenance_Mode.php:519
+msgid "Visitors who are not signed in see a maintenance page."
+msgstr ""
+
+#: includes/Support/Maintenance_Mode.php:527
+msgid "Switch maintenance mode off"
+msgstr ""
+
+#: includes/Support/Residue_Scanner.php:189
 msgid "Not among the leftovers found by the last scan."
 msgstr ""
 
-#: includes/Support/Residue_Scanner.php:255
+#: includes/Support/Residue_Scanner.php:271
 msgid "A copy of wp-config.php"
 msgstr ""
 
-#: includes/Support/Residue_Scanner.php:256
+#: includes/Support/Residue_Scanner.php:272
 msgid "The web server serves this as plain text, so the database password, the salts and the table prefix in it are readable by anyone who requests the URL. Delete it."
 msgstr ""
 
-#: includes/Support/Residue_Scanner.php:286
+#: includes/Support/Residue_Scanner.php:302
 msgid "A database dump left in a public folder"
 msgstr ""
 
-#: includes/Support/Residue_Scanner.php:287
+#: includes/Support/Residue_Scanner.php:303
 msgid "This is the whole database as a downloadable file: every user record, every password hash and every stored key. Move it off the server or delete it."
 msgstr ""
 
-#: includes/Support/Residue_Scanner.php:325
+#: includes/Support/Residue_Scanner.php:341
 msgid "A migration installer left in the site root"
 msgstr ""
 
-#: includes/Support/Residue_Scanner.php:326
+#: includes/Support/Residue_Scanner.php:342
 msgid "Migration installers run before WordPress loads and can overwrite this site from an uploaded archive without logging in. Delete it as soon as the migration is finished."
 msgstr ""
 
-#: includes/Support/Residue_Scanner.php:352
+#: includes/Support/Residue_Scanner.php:368
 msgid "A site archive in the web root"
 msgstr ""
 
-#: includes/Support/Residue_Scanner.php:353
+#: includes/Support/Residue_Scanner.php:369
 msgid "Anyone who guesses the filename can download it, and it usually contains the whole site including its configuration. Move it off the server or delete it."
 msgstr ""
 
-#: includes/Support/Residue_Scanner.php:399
+#: includes/Support/Residue_Scanner.php:415
 msgid "Local backup archive folder (%s)"
 msgstr ""
 
-#: includes/Support/Residue_Scanner.php:402
+#: includes/Support/Residue_Scanner.php:418
 msgid "Backups stored on the same server they back up survive nothing that would destroy the site. They are usually the largest thing on the disk, and if the folder is web-readable they are downloadable too."
 msgstr ""
 
-#: includes/Support/Residue_Scanner.php:448
+#: includes/Support/Residue_Scanner.php:476
 msgid "An unfinished backup working folder"
 msgstr ""
 
-#: includes/Support/Residue_Scanner.php:449
+#: includes/Support/Residue_Scanner.php:477
 msgid "A backup run stopped before it could clean up. The folder holds an unencrypted copy of the site — the database dump and the archive — and nothing will remove it until the next backup runs."
 msgstr ""
 
-#: includes/Support/Residue_Scanner.php:470
+#: includes/Support/Residue_Scanner.php:539
 msgid "Left-over WordPress update scratch files"
 msgstr ""
 
-#: includes/Support/Residue_Scanner.php:471
+#: includes/Support/Residue_Scanner.php:540
 msgid "WordPress unpacks updates here and empties the folder when one finishes. Anything still in it is from an update that was interrupted; deleting it is safe and frees the space."
 msgstr ""
 
-#: includes/Support/Residue_Scanner.php:505
+#: includes/Support/Residue_Scanner.php:574
 msgid "An editor or patch leftover"
 msgstr ""
 
-#: includes/Support/Residue_Scanner.php:506
+#: includes/Support/Residue_Scanner.php:575
 msgid "A saved-before-editing copy of a file. Harmless in itself, but a `.php.bak` is served as source code rather than executed, so whatever the original hid is readable in the copy."
 msgstr ""
 
-#: includes/Support/Residue_Scanner.php:623
+#: includes/Support/Residue_Scanner.php:692
 msgid "That path is part of WordPress and is never deleted."
 msgstr ""
 
-#: includes/Support/Residue_Scanner.php:636
+#: includes/Support/Residue_Scanner.php:705
 msgid "That path is a symlink; deleting it could remove something outside this site."
 msgstr ""
 
-#: includes/Support/Residue_Scanner.php:646
-msgid "The file could not be deleted — check its permissions."
+#: includes/Support/Residue_Scanner.php:715
+msgid "The file could not be deleted. Check its permissions."
 msgstr ""
 
 #: includes/Trace/Trace_Manager.php:107

@@ -1,5 +1,21 @@
 <?php
 /**
+ * Decides, performs and reports a table-prefix change during a restore.
+ *
+ * @package JGMaintenance
+ */
+
+namespace JGMaintenance\Restore;
+
+defined( 'ABSPATH' ) || exit;
+
+// phpcs:disable WordPress.DB.DirectDatabaseQuery -- repairing prefix-namespaced keys is a pair of direct, uncacheable UPDATEs against tables the restore has just replaced; this rule is already excluded project-wide in phpcs.xml.dist.
+// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- the only interpolated values are $wpdb->options and $wpdb->usermeta, which WordPress itself composes; every value is bound.
+// phpcs:disable WordPress.Security.EscapeOutput.ExceptionNotEscaped -- same reasoning as Restore_Manager's: these messages are reported to the hub as JSON and escaped by whatever renders them, and escaping at the throw is what once put `&quot;wp_&quot;` in front of an agency.
+
+/**
+ * Decides, performs and reports a table-prefix change during a restore.
+ *
  * Renames a backup's tables, on the way in, to the prefix this install actually
  * reads.
  *
@@ -71,20 +87,6 @@
  * per-blog tables, per-blog `user_roles` rows and `{prefix}blogs` addressing
  * make a network a different problem, and restore has never claimed to handle
  * one. Each is reported rather than guessed at.
- *
- * @package JGMaintenance
- */
-
-namespace JGMaintenance\Restore;
-
-defined( 'ABSPATH' ) || exit;
-
-// phpcs:disable WordPress.DB.DirectDatabaseQuery -- repairing prefix-namespaced keys is a pair of direct, uncacheable UPDATEs against tables the restore has just replaced; this rule is already excluded project-wide in phpcs.xml.dist.
-// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- the only interpolated values are $wpdb->options and $wpdb->usermeta, which WordPress itself composes; every value is bound.
-// phpcs:disable WordPress.Security.EscapeOutput.ExceptionNotEscaped -- same reasoning as Restore_Manager's: these messages are reported to the hub as JSON and escaped by whatever renders them, and escaping at the throw is what once put `&quot;wp_&quot;` in front of an agency.
-
-/**
- * Decides, performs and reports a table-prefix change during a restore.
  */
 class Prefix_Remap {
 

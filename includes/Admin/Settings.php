@@ -66,6 +66,8 @@ class Settings {
 		add_action( 'admin_post_bulw_cancel_backup', array( $this, 'cancel_backup' ) );
 		add_action( 'admin_post_bulw_scan_now', array( $this, 'scan_now' ) );
 		add_action( 'admin_post_bulw_save_login', array( $this, 'save_login' ) );
+		add_action( 'admin_post_bulw_save_activity', array( $this, 'save_activity' ) );
+		add_action( 'admin_post_bulw_save_forms', array( $this, 'save_forms' ) );
 		add_action( 'wp_ajax_bulw_backup_status', array( $this, 'ajax_backup_status' ) );
 		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_assets' ) );
 		add_filter( 'plugin_action_links_' . BULW_PLUGIN_BASENAME, array( $this, 'action_links' ) );
@@ -221,7 +223,8 @@ class Settings {
 
 		$hex = ltrim( $accent, '#' );
 		if ( 3 === strlen( $hex ) ) {
-			$hex = $hex[0] . $hex[0] . $hex[1] . $hex[1] . $hex[2] . $hex[2];
+			// `#abc` is shorthand for `#aabbcc`: double every digit.
+			$hex = preg_replace( '/./', '$0$0', $hex );
 		}
 		$hex = substr( $hex, 0, 6 ); // Drop any alpha channel: it says nothing about legibility.
 
@@ -261,6 +264,8 @@ class Settings {
 			'scan_start_failed'   => array( 'error', __( 'The scan could not be started. Check that this site is still connected to your provider, then try again.', 'bulwarden' ) ),
 			'regenerated'         => array( 'success', __( 'New credentials generated. Hand the new connect string to your provider — the old one no longer works.', 'bulwarden' ) ),
 			'login_saved'         => array( 'success', __( 'Sign-in setting saved.', 'bulwarden' ) ),
+			'activity_saved'      => array( 'success', __( 'Site activity setting saved.', 'bulwarden' ) ),
+			'forms_saved'         => array( 'success', __( 'Form check setting saved.', 'bulwarden' ) ),
 		);
 
 		if ( isset( $notices[ $slug ] ) ) {
@@ -387,11 +392,10 @@ class Settings {
 		$last_scan    = Scan_Store::get_result();
 		$scan_state   = Scan_Store::get_state();
 		$scan_running = null !== $scan_state;
-		// Whether this site is actually receiving signature updates. The
-		// scanner works either way — an unreachable hub leaves it on the table
-		// the plugin ships — so the only place the difference is visible is
-		// here, and "is this site getting signatures?" is the first question of
-		// every support conversation about a scan that found nothing.
+		// Whether this site has the provider's signature table. The plugin
+		// ships none (1.42.0), so "is this site getting signatures?" is the
+		// first question of every support conversation about a scan that found
+		// nothing, and this is the one place a site owner can see the answer.
 		$rule_summary = Rule_Sync::summary();
 		require BULW_PLUGIN_DIR . 'includes/Admin/views/settings.php';
 	}
@@ -574,6 +578,44 @@ class Settings {
 		}
 
 		$this->redirect( 'login_saved' );
+	}
+
+	/**
+	 * Save whether site activity is recorded for the provider
+	 * (Support\Activity_Log). Audited on change.
+	 */
+	public function save_activity() {
+		$this->guard( 'bulw_save_activity' );
+
+		// Nonce and capability verified in guard() above.
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing
+		$enabled = ! empty( $_POST['activity_log_enabled'] );
+		$was     = (bool) Settings_Store::get( 'client.activity_log_enabled', true );
+		if ( $enabled !== $was ) {
+			Settings_Store::save( array( 'client' => array( 'activity_log_enabled' => $enabled ) ) );
+			Audit_Log::record( Audit_Log::ACTIVITY_SETTING_CHANGED, array( 'enabled' => $enabled ) );
+		}
+
+		$this->redirect( 'activity_saved' );
+	}
+
+	/**
+	 * Save whether the provider may send delivery check emails and test
+	 * submissions of forms (Support\Form_Check). Audited on change.
+	 */
+	public function save_forms() {
+		$this->guard( 'bulw_save_forms' );
+
+		// Nonce and capability verified in guard() above.
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing
+		$enabled = ! empty( $_POST['form_tests_enabled'] );
+		$was     = (bool) Settings_Store::get( 'client.form_tests_enabled', true );
+		if ( $enabled !== $was ) {
+			Settings_Store::save( array( 'client' => array( 'form_tests_enabled' => $enabled ) ) );
+			Audit_Log::record( Audit_Log::FORM_SETTING_CHANGED, array( 'enabled' => $enabled ) );
+		}
+
+		$this->redirect( 'forms_saved' );
 	}
 
 	/**

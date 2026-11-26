@@ -1,5 +1,19 @@
 <?php
 /**
+ * Writes archived files back into ABSPATH with safety exclusions.
+ *
+ * @package JGMaintenance
+ */
+
+namespace JGMaintenance\Restore;
+
+use ZipArchive;
+
+defined( 'ABSPATH' ) || exit;
+
+/**
+ * Writes archived files back into ABSPATH with safety exclusions.
+ *
  * Extracts the `files/` tree from a backup archive onto this install.
  *
  * Protects the running site from breaking mid-restore: `wp-config.php` is never
@@ -54,18 +68,6 @@
  *   the restore. UpdraftPlus can move the directory wholesale because its own
  *   restore runs from an already-loaded process it is willing to lose; ours has
  *   to survive to report the outcome.
- *
- * @package JGMaintenance
- */
-
-namespace JGMaintenance\Restore;
-
-use ZipArchive;
-
-defined( 'ABSPATH' ) || exit;
-
-/**
- * Writes archived files back into ABSPATH with safety exclusions.
  */
 class File_Restorer {
 
@@ -97,18 +99,65 @@ class File_Restorer {
 		return self::MODE_REPLACE === $mode ? self::MODE_REPLACE : self::MODE_MERGE;
 	}
 
+	/** Consecutive failed writes after which the phase stops. */
+	const MAX_WRITE_FAILURES = 3;
+
 	/**
 	 * Paths (relative to the site root) never written and never pruned.
 	 *
 	 * @return array
 	 */
 	public static function protected_paths() {
-		return array(
-			'wp-config.php',
-			'wp-content/plugins/bulwarden', // don't overwrite ourselves mid-run.
-			'wp-content/uploads/bulw-backups',
-			'wp-content/uploads/bulw-restore',
+		// Derived from where this install actually keeps them (1.34.0): a site
+		// that moved wp-content, renamed the plugin folder or points uploads
+		// elsewhere had its own plugin directory and working folders written
+		// over, because the paths were spelled out for the default layout. The
+		// defaults stay as the fallback for a path outside the site root.
+		$plugin  = self::relative_to_root( defined( 'BULW_PLUGIN_DIR' ) ? BULW_PLUGIN_DIR : '' );
+		$uploads = function_exists( 'wp_upload_dir' ) ? wp_upload_dir() : array();
+		$base    = self::relative_to_root( isset( $uploads['basedir'] ) ? $uploads['basedir'] : '' );
+		$base    = '' !== $base ? $base : 'wp-content/uploads';
+
+		return array_values(
+			array_unique(
+				array(
+					'wp-config.php',
+					'' !== $plugin ? $plugin : 'wp-content/plugins/bulwarden', // don't overwrite ourselves mid-run.
+					'wp-content/plugins/bulwarden',
+					$base . '/bulw-backups',
+					$base . '/bulw-restore',
+					$base . '/bulw-packages',
+					// The safe-boot file this build wrote: never replaced by the
+					// backup's older copy, never pruned (Support\Safe_Boot).
+					self::safe_boot_path(),
+				)
+			)
 		);
+	}
+
+	/**
+	 * The safe-boot must-use file relative to the site root.
+	 *
+	 * @return string
+	 */
+	private static function safe_boot_path() {
+		$mu = self::relative_to_root( defined( 'WPMU_PLUGIN_DIR' ) ? WPMU_PLUGIN_DIR : '' );
+		return ( '' !== $mu ? $mu : 'wp-content/mu-plugins' ) . '/bulwarden-safe-boot.php';
+	}
+
+	/**
+	 * An absolute path relative to the site root, or '' when it is outside it.
+	 *
+	 * @param string $absolute Absolute path.
+	 * @return string
+	 */
+	private static function relative_to_root( $absolute ) {
+		if ( '' === (string) $absolute || ! defined( 'ABSPATH' ) ) {
+			return '';
+		}
+		$root = rtrim( str_replace( '\\', '/', ABSPATH ), '/' ) . '/';
+		$path = rtrim( str_replace( '\\', '/', (string) $absolute ), '/' );
+		return 0 === strpos( $path, $root ) ? substr( $path, strlen( $root ) ) : '';
 	}
 
 	/**
@@ -278,9 +327,34 @@ class File_Restorer {
 					self::skip( $state, 'unwritable' );
 					continue;
 				}
-				stream_copy_to_stream( $stream, $out );
+				$copied = stream_copy_to_stream( $stream, $out );
 				fclose( $stream ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
-				fclose( $out ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+				$closed = fclose( $out ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+
+				// A short or failed write is not a written file (1.34.0). It was
+				// counted as one: a full disk truncated every file after it and
+				// the restore reported them all written. The partial file is
+				// removed — a truncated PHP file is a fatal error on every
+				// request that loads it, where a missing one is at worst the
+				// old version — and three in a row stop the phase, because
+				// that is a disk that is full, not one unlucky file.
+				$stat     = $zip->statIndex( $i );
+				$expected = is_array( $stat ) && isset( $stat['size'] ) ? (int) $stat['size'] : -1;
+				if ( false === $copied || ! $closed || ( $expected >= 0 && (int) $copied !== $expected ) ) {
+					@unlink( $target ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.unlink_unlink
+					self::skip( $state, 'unwritable' );
+					$state['write_streak'] = isset( $state['write_streak'] ) ? $state['write_streak'] + 1 : 1;
+					if ( $log ) {
+						call_user_func( $log, sprintf( 'File restore: %s could not be written in full (%s of %d bytes); removed.', $relative, false === $copied ? 'none' : (int) $copied, $expected ) );
+					}
+					if ( $state['write_streak'] >= self::MAX_WRITE_FAILURES ) {
+						throw new \RuntimeException(
+							sprintf( 'The disk is full or refusing writes: %d files in a row could not be written, the last at %s.', $state['write_streak'], $relative ) // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- reported to the hub, not rendered here.
+						);
+					}
+					continue;
+				}
+				$state['write_streak'] = 0;
 				++$state['written'];
 
 				if ( 0 === $state['written'] % self::PROGRESS_EVERY ) {
@@ -357,7 +431,7 @@ class File_Restorer {
 			//
 			// **Reported as well as logged** (`unpruned_roots` → the report's
 			// `files.roots_not_pruned`). `replace` exists to undo a compromise,
-			// and `wp-content/mu-plugins` is where a backdoor goes to survive —
+			// and `wp-content/mu-plugins` is where planted code goes to survive —
 			// present *is* activation there, with no `active_plugins` row and no
 			// way to switch one off from the admin. A site that had no mu-plugin
 			// when the backup was taken and has an attacker's one now is

@@ -5,6 +5,10 @@
  *
  * These are configuration/heuristic checks, not a malware scanner.
  *
+ * Statuses stay `good|warning|critical` and nothing else: an older hub reads
+ * any other status as critical. A check that cannot look returns null and is
+ * left out, never reported as passed.
+ *
  * @package JGMaintenance
  */
 
@@ -38,6 +42,10 @@ class Security_Scanner {
 				$this->check_security_keys(),
 				$this->check_user_registration(),
 				$this->check_user_enumeration(),
+				$this->check_pingbacks(),
+				$this->check_script_concat(),
+				$this->check_author_scans(),
+				$this->check_file_permissions(),
 			)
 		);
 
@@ -208,7 +216,17 @@ class Security_Scanner {
 	 */
 	private function check_security_keys() {
 		$placeholder = 'put your unique phrase here';
-		$keys        = array( 'AUTH_KEY', 'SECURE_AUTH_KEY', 'LOGGED_IN_KEY', 'NONCE_KEY' );
+		// The four salts sign the same cookies as the four keys (1.64.0).
+		$keys = array(
+			'AUTH_KEY',
+			'SECURE_AUTH_KEY',
+			'LOGGED_IN_KEY',
+			'NONCE_KEY',
+			'AUTH_SALT',
+			'SECURE_AUTH_SALT',
+			'LOGGED_IN_SALT',
+			'NONCE_SALT',
+		);
 		foreach ( $keys as $key ) {
 			if ( ! defined( $key ) || '' === (string) constant( $key ) || constant( $key ) === $placeholder ) {
 				return $this->finding( 'security_keys', 'critical', __( 'WordPress security keys/salts are missing or use placeholder values.', 'bulwarden' ) );
@@ -256,6 +274,142 @@ class Security_Scanner {
 		return $exposed
 			? $this->finding( 'user_enumeration', 'warning', __( 'Usernames are enumerable via the public REST API (wp/v2/users).', 'bulwarden' ) )
 			: $this->finding( 'user_enumeration', 'good', __( 'Public user listing via the REST API is restricted.', 'bulwarden' ) );
+	}
+
+	/**
+	 * Check whether the site accepts pingbacks (1.64.0).
+	 *
+	 * A pingback makes the site fetch an address somebody else names, which
+	 * is how thousands of WordPress sites at once are made to request one
+	 * third party's pages, and pingback spam arrives the same way. Open only while the XML-RPC server
+	 * offers `pingback.ping` *and* some post takes pings.
+	 *
+	 * @return array
+	 */
+	private function check_pingbacks() {
+		// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- querying core's own `xmlrpc_methods` filter, not defining a new hook.
+		$methods = apply_filters( 'xmlrpc_methods', array( 'pingback.ping' => 'this:pingback_ping' ) );
+		$offered = is_array( $methods ) && isset( $methods['pingback.ping'] );
+		$open    = $offered && 'open' === get_option( 'default_ping_status' );
+		if ( $offered && ! $open && isset( $GLOBALS['wpdb'] ) ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- one existence probe, nothing to cache.
+			$open = (bool) $GLOBALS['wpdb']->get_var( "SELECT 1 FROM {$GLOBALS['wpdb']->posts} WHERE ping_status = 'open' AND post_status = 'publish' LIMIT 1" );
+		}
+		return $open
+			? $this->finding( 'pingbacks', 'warning', __( 'Pingbacks are accepted (a common spam and flooding vector).', 'bulwarden' ) )
+			: $this->finding( 'pingbacks', 'good', __( 'Pingbacks are not accepted.', 'bulwarden' ) );
+	}
+
+	/**
+	 * Check whether the dashboard combines its scripts (1.64.0).
+	 *
+	 * With `CONCATENATE_SCRIPTS` false the dashboard stops using
+	 * `load-scripts.php`/`load-styles.php`, so the server may refuse those two
+	 * files to everyone — they can be asked to build very large responses
+	 * without signing in.
+	 *
+	 * @return array
+	 */
+	private function check_script_concat() {
+		$off = defined( 'CONCATENATE_SCRIPTS' ) && ! CONCATENATE_SCRIPTS;
+		return $off
+			? $this->finding( 'script_concat', 'good', __( 'The dashboard does not combine its scripts (CONCATENATE_SCRIPTS is false).', 'bulwarden' ) )
+			: $this->finding( 'script_concat', 'warning', __( 'The dashboard combines its scripts through load-scripts.php (CONCATENATE_SCRIPTS not set to false).', 'bulwarden' ) );
+	}
+
+	/**
+	 * Check whether `?author=N` reveals a username to a signed-out visitor (1.64.0).
+	 *
+	 * Core redirects it to `/author/<slug>/`, and the slug is usually the
+	 * login name. Core redirects only for an author with published posts, so
+	 * one such author is asked about, the way a scanning bot would.
+	 *
+	 * @return array|null Null when the probe is inconclusive.
+	 */
+	private function check_author_scans() {
+		$ids = get_users(
+			array(
+				'has_published_posts' => true,
+				'number'              => 1,
+				'fields'              => 'ID',
+				'orderby'             => 'ID',
+			)
+		);
+		if ( empty( $ids ) ) {
+			return $this->finding( 'author_scans', 'good', __( 'No author archive can reveal a username.', 'bulwarden' ) );
+		}
+		$response = wp_remote_get(
+			add_query_arg( 'author', (int) reset( $ids ), home_url( '/' ) ),
+			array(
+				'timeout'     => 5,
+				'redirection' => 0,
+			)
+		);
+		if ( is_wp_error( $response ) ) {
+			return null; // Inconclusive; don't penalize.
+		}
+		$code     = (int) wp_remote_retrieve_response_code( $response );
+		$location = (string) wp_remote_retrieve_header( $response, 'location' );
+		$exposed  = $code >= 300 && $code < 400 && false !== strpos( $location, '/author/' );
+		return $exposed
+			? $this->finding( 'author_scans', 'warning', __( 'Usernames can be found through ?author= addresses.', 'bulwarden' ) )
+			: $this->finding( 'author_scans', 'good', __( 'Addresses like ?author=1 do not reveal usernames.', 'bulwarden' ) );
+	}
+
+	/**
+	 * Check that the site's key files and folders are not writable by every
+	 * account on the server (1.64.0).
+	 *
+	 * Read-only: permissions are reported, never changed — which mode works
+	 * depends on which account PHP runs as, and the wrong one takes a site
+	 * down. Not on Windows, where the mode bits mean nothing.
+	 *
+	 * @return array|null Null when nothing could be read.
+	 */
+	private function check_file_permissions() {
+		if ( '/' !== DIRECTORY_SEPARATOR || ! function_exists( 'fileperms' ) ) {
+			return null;
+		}
+		$root   = rtrim( ABSPATH, '/' );
+		$config = file_exists( $root . '/wp-config.php' ) ? $root . '/wp-config.php' : dirname( $root ) . '/wp-config.php';
+		$paths  = array(
+			'/'             => $root,
+			'wp-config.php' => $config,
+			'.htaccess'     => $root . '/.htaccess',
+			'index.php'     => $root . '/index.php',
+		);
+		if ( defined( 'WP_CONTENT_DIR' ) ) {
+			$paths['wp-content']         = WP_CONTENT_DIR;
+			$paths['wp-content/plugins'] = defined( 'WP_PLUGIN_DIR' ) ? WP_PLUGIN_DIR : WP_CONTENT_DIR . '/plugins';
+			$paths['wp-content/themes']  = WP_CONTENT_DIR . '/themes';
+			$paths['wp-content/uploads'] = WP_CONTENT_DIR . '/uploads';
+		}
+		$read     = 0;
+		$writable = array();
+		foreach ( $paths as $name => $path ) {
+			if ( ! file_exists( $path ) ) {
+				continue;
+			}
+			$mode = @fileperms( $path ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- an unreadable mode is skipped, not an error.
+			if ( false === $mode ) {
+				continue;
+			}
+			++$read;
+			if ( $mode & 0002 ) {
+				$writable[] = $name;
+			}
+		}
+		if ( ! $read ) {
+			return null;
+		}
+		return $writable
+			? $this->finding(
+				'file_permissions',
+				'warning',
+				/* translators: comma-separated list of files and folders */
+				sprintf( __( 'Writable by every account on the server: %s', 'bulwarden' ), implode( ', ', $writable ) )
+			)
+			: $this->finding( 'file_permissions', 'good', __( 'Key files and folders are not writable by other accounts on the server.', 'bulwarden' ) );
 	}
 
 	/**

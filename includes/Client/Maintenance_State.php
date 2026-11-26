@@ -1,5 +1,17 @@
 <?php
 /**
+ * Reads whether this install is mid-way through an update it never finished.
+ *
+ * @package JGMaintenance
+ */
+
+namespace JGMaintenance\Client;
+
+defined( 'ABSPATH' ) || exit;
+
+/**
+ * Reads whether this install is mid-way through an update it never finished.
+ *
  * Detects the two states a WordPress install can be left in *after* an update
  * has already changed its files, where the site is not finished and no amount
  * of waiting fixes it:
@@ -44,16 +56,6 @@
  * States 1 and 2 are reported in the health snapshot (`maintenance`) and can be
  * repaired from here — see `Repair_Manager`, which does exactly what WordPress
  * itself would do, and nothing else.
- *
- * @package JGMaintenance
- */
-
-namespace JGMaintenance\Client;
-
-defined( 'ABSPATH' ) || exit;
-
-/**
- * Reads whether this install is mid-way through an update it never finished.
  */
 class Maintenance_State {
 

@@ -543,6 +543,15 @@ class Post_Restore {
 					if ( '' === $target || file_exists( $target ) ) {
 						return $line;
 					}
+					// A relative path is resolved the way PHP resolves it —
+					// through the include path, whose `.` is the web root the
+					// request runs from — not against this cron process's
+					// working directory. `file_exists()` alone called a working
+					// relative prepend missing and commented it out (1.34.0).
+					if ( ! preg_match( '#^(?:/|[A-Za-z]:[\\\\/])#', $target )
+						&& ( file_exists( $root . $target ) || false !== stream_resolve_include_path( $target ) ) ) {
+						return $line;
+					}
 
 					$candidate = $root . basename( $target );
 					if ( file_exists( $candidate ) ) {

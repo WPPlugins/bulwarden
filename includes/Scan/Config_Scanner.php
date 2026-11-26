@@ -1,40 +1,32 @@
 <?php
 /**
- * The server-configuration files sitting inside WordPress, and what is in them.
+ * The server-configuration files sitting inside WordPress, sent to the hub.
  *
  * `.htaccess`, `php.ini` and `.user.ini` are the one part of a WordPress
  * install that changes what the *server* does rather than what WordPress does,
- * and that makes them the quietest place on a compromised site to leave
- * something behind. Nothing in wp-admin shows them. The malware scanner reads
- * `.htaccess` — it is in `SCAN_EXTENSIONS` — but it is looking for webshell
- * fingerprints in PHP, and the interesting lines here are not PHP:
+ * and nothing in wp-admin shows them. This finds them and sends their contents
+ * to the hub over `GET /config`, which keeps their history and judges them.
  *
- * * `php_value auto_prepend_file /path/to/x.php` runs a file before **every**
- *   request on the site. Delete every infected PHP file, leave that line, and
- *   the site is still compromised.
- * * `AddType application/x-httpd-php .jpg` makes the uploads folder execute
- *   images. The payload then passes every "is this a PHP file" check there is.
- * * A `RewriteCond` on the user agent that sends Googlebot somewhere else is
- *   SEO cloaking, invisible to the owner by construction, and it is why the
- *   hub fetches the homepage twice.
- * * A `php.ini` in `wp-content/uploads` has no legitimate reason to exist. PHP
- *   only reads it there under CGI/FastCGI, which is exactly the configuration
- *   the attacker checked for first.
+ * **The plugin holds no rules for them** (1.55.0). The line rules and the
+ * uploads checks this class used to run live on the hub
+ * (`sites/scanner_builtins.json`, `server_config`), which reads the same
+ * contents this sends: a table of the directives an attacker writes is, by
+ * construction, a file full of the strings a host's own malware scanner looks
+ * for, and hosts quarantined the plugin over it. One finding is still raised
+ * here, `htaccess_nonphp_handler`, because `Handler_Map` already parses each
+ * `.htaccess` on the site for `Nonphp_Php` and that answer names the files a
+ * handler reaches; the hub's handler rule steps aside for it on its line.
  *
- * **This is reported, never repaired.** Every one of these directives is also
- * something a host, a security plugin or a developer legitimately writes —
- * `auto_prepend_file` is how half the WAF plugins on the market install
- * themselves — and a maintenance product that silently rewrote a customer's
- * server configuration would break sites in a way nobody could diagnose. What
- * it does is *show* them, with the line and the reason, and let the hub keep
- * the history so "when did this appear?" has an answer.
+ * **This is reported, never repaired.** Every directive the hub flags is also
+ * something a host, a security plugin or a developer legitimately writes, and
+ * a maintenance product that silently rewrote a customer's server
+ * configuration would break sites in a way nobody could diagnose.
  *
  * **The scan is bounded and shallow-ish.** Config files live where the server
  * looks for them: the site root and the handful of directories below it that
  * matter, plus a bounded walk of `wp-content` one level down. It does not walk
- * the whole tree — that is the malware scanner's job and it takes several cron
- * ticks — because a `.htaccess` in `wp-content/plugins/foo/vendor/bar/` is not
- * a directive Apache applies to anything anybody visits.
+ * the whole tree, because a `.htaccess` in `wp-content/plugins/foo/vendor/bar/`
+ * is not a directive Apache applies to anything anybody visits.
  *
  * @package JGMaintenance
  */
@@ -78,149 +70,10 @@ class Config_Scanner {
 	private static $skip = array( 'plugins', 'themes', 'node_modules', '.git', '.svn' );
 
 	/**
-	 * Suspicious `.htaccess` directives.
-	 *
-	 * Each entry: id, severity, a case-insensitive regex matched per *line*,
-	 * and the sentence an operator reads. Matched per line rather than over the
-	 * whole file so the finding can carry the line number and the line itself —
-	 * "your .htaccess is suspicious" helps nobody.
-	 *
-	 * @return array
-	 */
-	private static function htaccess_rules() {
-		return array(
-			array(
-				'id'       => 'htaccess_auto_prepend',
-				'severity' => self::CRITICAL,
-				'pattern'  => '/^\s*php_(?:admin_)?value\s+auto_(?:pre|ap)pend_file\s+\S/i',
-				'label'    => 'Runs a PHP file on every request',
-				'detail'   => 'This line makes the server include a PHP file before or after every '
-					. 'request to the site. It is how a backdoor survives every infected file being '
-					. 'deleted — and also how several security plugins install themselves, so check '
-					. 'what the named file is before removing it.',
-			),
-			array(
-				'id'       => 'htaccess_php_handler',
-				'severity' => self::CRITICAL,
-				'pattern'  => '/^\s*(?:AddType|AddHandler|SetHandler)\s+.*(?:x-httpd-php|php[0-9-]*-script|application\/x-php)/i',
-				'label'    => 'Makes non-PHP files execute as PHP',
-				'detail'   => 'This tells the server to run some other kind of file as PHP. In an '
-					. 'uploads folder that turns every image anybody can upload into executable code, '
-					. 'which is the most common way a site is re-infected after a clean-up.',
-			),
-			array(
-				'id'       => 'htaccess_exec_cgi',
-				'severity' => self::WARNING,
-				'pattern'  => '/^\s*Options\s+.*\+ExecCGI/i',
-				'label'    => 'Allows CGI programs to run in this directory',
-				'detail'   => 'Combined with a handler for an ordinary file extension this is remote '
-					. 'code execution. On its own it is unusual inside a WordPress tree and worth '
-					. 'knowing about.',
-			),
-			array(
-				'id'       => 'htaccess_crawler_rewrite',
-				'severity' => self::CRITICAL,
-				'pattern'  => '/^\s*RewriteCond\s+%\{HTTP_USER_AGENT\}.*(?:googlebot|bingbot|yandex|baiduspider|slurp)/i',
-				'label'    => 'Serves search engines something different',
-				'detail'   => 'A rewrite rule that branches on the crawler\'s user agent is how SEO '
-					. 'spam stays invisible: the owner sees a normal site for months while search '
-					. 'results fill with somebody else\'s pages.',
-			),
-			array(
-				'id'       => 'htaccess_referer_rewrite',
-				'severity' => self::WARNING,
-				'pattern'  => '/^\s*RewriteCond\s+%\{HTTP_REFERER\}.*(?:google|bing|yahoo|yandex)/i',
-				'label'    => 'Sends search-engine visitors somewhere else',
-				'detail'   => 'Branching on where a visitor came from is the other half of the same '
-					. 'trick: only people arriving from a search result are redirected, so nobody '
-					. 'who types the address ever sees it.',
-			),
-			array(
-				'id'       => 'htaccess_external_redirect',
-				'severity' => self::WARNING,
-				'pattern'  => '/^\s*(?:RewriteRule|Redirect(?:Match|Permanent|Temp)?)\s+\S+\s+https?:\/\/(?!(?:www\.)?(?:localhost|127\.0\.0\.1))\S+/i',
-				'label'    => 'Redirects to another site',
-				'detail'   => 'A rule sending visitors to a different domain. Perfectly ordinary after '
-					. 'a migration, and exactly what an injected redirect looks like — the difference '
-					. 'is whether you recognise the address.',
-			),
-			array(
-				'id'       => 'htaccess_encoded_payload',
-				'severity' => self::CRITICAL,
-				'pattern'  => '/(?:base64_decode|eval\s*\(|gzinflate\s*\(|str_rot13\s*\()/i',
-				'label'    => 'Contains obfuscated code',
-				'detail'   => 'PHP obfuscation functions have no business in a server configuration '
-					. 'file. Anything matching this is worth reading in full before anything else.',
-			),
-			array(
-				'id'       => 'htaccess_error_document_php',
-				'severity' => self::WARNING,
-				'pattern'  => '/^\s*ErrorDocument\s+\d{3}\s+\/?\S*\.(?:php|phtml)\b/i',
-				'label'    => 'Points an error page at a PHP file',
-				'detail'   => 'An ErrorDocument aimed at a script is a way to reach that script from '
-					. 'any URL that 404s, which makes it a convenient front door for a shell.',
-			),
-		);
-	}
-
-	/**
-	 * Suspicious `php.ini` / `.user.ini` directives.
-	 *
-	 * @return array
-	 */
-	private static function ini_rules() {
-		return array(
-			array(
-				'id'       => 'ini_auto_prepend',
-				'severity' => self::CRITICAL,
-				'pattern'  => '/^\s*auto_(?:pre|ap)pend_file\s*=\s*\S/i',
-				'label'    => 'Runs a PHP file on every request',
-				'detail'   => 'The same persistence trick as the .htaccess directive of this name: '
-					. 'a file included before or after every request, which survives every infected '
-					. 'file being deleted.',
-			),
-			array(
-				'id'       => 'ini_url_include',
-				'severity' => self::CRITICAL,
-				'pattern'  => '/^\s*allow_url_include\s*=\s*(?:1|on|true|yes)\b/i',
-				'label'    => 'Allows code to be included from a URL',
-				'detail'   => 'This turns any file-inclusion bug on the site into remote code '
-					. 'execution. PHP has defaulted it off for fifteen years and nothing legitimate '
-					. 'turns it back on.',
-			),
-			array(
-				'id'       => 'ini_disable_functions_cleared',
-				'severity' => self::WARNING,
-				'pattern'  => '/^\s*disable_functions\s*=\s*$/i',
-				'label'    => 'Clears the list of disabled PHP functions',
-				'detail'   => 'An empty disable_functions re-enables exec(), system() and the rest. '
-					. 'It only takes effect where PHP reads a per-directory ini at all, which is '
-					. 'exactly the hosting an attacker checks for first.',
-			),
-			array(
-				'id'       => 'ini_extension_load',
-				'severity' => self::WARNING,
-				'pattern'  => '/^\s*(?:zend_)?extension\s*=\s*\S/i',
-				'label'    => 'Loads a PHP extension',
-				'detail'   => 'Loading a native extension from a file inside the web root is not '
-					. 'something a WordPress site does. Check what the named library is.',
-			),
-			array(
-				'id'       => 'ini_open_basedir_cleared',
-				'severity' => self::WARNING,
-				'pattern'  => '/^\s*open_basedir\s*=\s*$/i',
-				'label'    => 'Removes the open_basedir restriction',
-				'detail'   => 'open_basedir is what stops PHP reading outside the site\'s own '
-					. 'directory. Clearing it widens what any bug on the site can reach.',
-			),
-		);
-	}
-
-	/**
 	 * Scan the site's configuration files.
 	 *
-	 * Returns `{files, findings, truncated, generated_at}` — the files for the
-	 * hub to keep a history of, the findings for its security tab.
+	 * Returns `{files, findings, generated_at}` — the files for the hub to keep
+	 * a history of and judge, and the one finding only the site can raise.
 	 *
 	 * @return array
 	 */
@@ -233,10 +86,12 @@ class Config_Scanner {
 			if ( null === $file ) {
 				continue;
 			}
-			$files[] = $file;
 			foreach ( self::analyse( $file ) as $finding ) {
 				$findings[] = $finding;
 			}
+			// Analysed whole, sent redacted: the hub's rules need the directives,
+			// its copy must not carry the credentials beside them.
+			$files[] = self::redact_file( $file );
 			if ( count( $files ) >= self::MAX_FILES ) {
 				break;
 			}
@@ -362,107 +217,120 @@ class Config_Scanner {
 	}
 
 	/**
-	 * Findings for one file.
+	 * What of a file may leave the site (1.34.0).
+	 *
+	 * `.htpasswd` is a list of users and password hashes, and nothing about it
+	 * is worth a diff — so it travels as its presence, size, hash and line
+	 * count, with no content and `redacted: htpasswd` saying why. `web.config`
+	 * is IIS's `.htaccess` *and* its application settings, so a connection
+	 * string, a password attribute or an `<appSettings>` value is replaced by
+	 * its length and the rest is kept. `.htaccess`, `php.ini` and `.user.ini`
+	 * are sent as they are: what they carry is directives, which are the
+	 * point, and the hub's diff depends on them.
+	 *
+	 * @param array $file File as `read()` returned it.
+	 * @return array
+	 */
+	public static function redact_file( array $file ) {
+		$name = strtolower( (string) $file['name'] );
+		if ( '.htpasswd' === $name ) {
+			$lines            = '' === trim( (string) $file['content'] ) ? 0 : count( preg_split( '/\r\n|\r|\n/', trim( (string) $file['content'] ) ) );
+			$file['content']  = '';
+			$file['redacted'] = 'htpasswd';
+			$file['lines']    = $lines;
+			return $file;
+		}
+		if ( 'web.config' === $name ) {
+			$file['content'] = self::redact_web_config( (string) $file['content'] );
+		}
+		return $file;
+	}
+
+	/**
+	 * `web.config` with every credential-bearing attribute value replaced.
+	 *
+	 * @param string $xml File contents.
+	 * @return string
+	 */
+	public static function redact_web_config( $xml ) {
+		$hide = static function ( $m ) {
+			return $m[1] . '[' . strlen( $m[3] ) . ' characters]' . $m[4];
+		};
+		// Attributes that are credentials by name, on any element.
+		$xml = (string) preg_replace_callback(
+			'/(\b(connectionString|password|pwd|secret|token|apiKey|accessKey|clientSecret)\s*=\s*["\'])([^"\']*)(["\'])/i',
+			$hide,
+			$xml
+		);
+		// `<add key="…" value="…"/>`: an application setting, whose value is
+		// whatever the application keeps there — API keys, more often than not.
+		return (string) preg_replace_callback(
+			'/(<add\b[^>]*?\bkey\s*=\s*["\'][^"\']*["\'][^>]*?\bvalue\s*=\s*["\'])([^"\']*)(["\'])/i',
+			static function ( $m ) {
+				return $m[1] . '[' . strlen( $m[2] ) . ' characters]' . $m[3];
+			},
+			$xml
+		);
+	}
+
+	/**
+	 * Findings for one file: which non-PHP files a `.htaccess` hands to PHP.
+	 *
+	 * Read across lines by `Handler_Map` (1.38.0). It separates a host choosing
+	 * its PHP version from a `.cache` implant, and it is the same parse
+	 * `Nonphp_Php` uses to decide which files to read, so it stays on the site.
+	 * Everything else about these files is judged on the hub.
 	 *
 	 * @param array $file File as `read()` returned it.
 	 * @return array
 	 */
 	private static function analyse( array $file ) {
-		$name  = strtolower( $file['name'] );
-		$rules = ( '.htaccess' === $name || 'web.config' === $name )
-			? self::htaccess_rules()
-			: self::ini_rules();
-
 		$findings = array();
-
-		// A php.ini or .user.ini under uploads is reported for *existing*, before
-		// anything in it is read. There is no version of "a PHP configuration
-		// file in the media library" that is somebody's deliberate work, and the
-		// file that carries no recognised directive is the one worth reading by
-		// hand.
-		if ( $file['in_uploads'] && ( 'php.ini' === $name || '.user.ini' === $name ) ) {
-			$findings[] = self::finding(
-				array(
-					'id'       => 'ini_in_uploads',
-					'severity' => self::CRITICAL,
-					'label'    => 'PHP configuration file in the uploads folder',
-					'detail'   => 'Nothing legitimate puts a php.ini in the media library. Where the '
-						. 'host runs PHP as CGI or FastCGI this file changes how PHP behaves for '
-						. 'everything in that folder — which is exactly the configuration an '
-						. 'attacker checks for before dropping one.',
-				),
-				$file,
-				0,
-				''
-			);
+		if ( '.htaccess' !== strtolower( $file['name'] ) || ! class_exists( __NAMESPACE__ . '\Handler_Map' ) ) {
+			return $findings;
 		}
-
-		$seen  = array();
-		$lines = preg_split( "/\r\n|\n|\r/", $file['content'] );
-		foreach ( $lines as $index => $line ) {
-			if ( '' === trim( $line ) || 0 === strpos( ltrim( $line ), '#' ) ) {
+		$mapped = array();
+		foreach ( Handler_Map::mappings( $file['content'] ) as $mapping ) {
+			$extensions = Handler_Map::non_php( array( $mapping ) );
+			if ( empty( $extensions ) || isset( $mapped[ $mapping['line'] ] ) ) {
 				continue;
 			}
-			foreach ( $rules as $rule ) {
-				if ( isset( $seen[ $rule['id'] ] ) ) {
-					continue; // One finding per rule per file: the first line is the evidence.
-				}
-				if ( ! empty( $rule['uploads_only'] ) && ! $file['in_uploads'] ) {
-					continue;
-				}
-				if ( preg_match( $rule['pattern'], $line ) ) {
-					$seen[ $rule['id'] ] = true;
-					$findings[]          = self::finding( $rule, $file, $index + 1, $line );
-				}
-			}
-		}
-
-		// A `<Files>` block naming PHP inside the uploads folder is one decision
-		// with two opposite answers, which is why it is not a line rule: the
-		// standard hardening snippet and the thing it defends against have
-		// almost the same first line, and matching that line alone reported the
-		// fix as the problem.
-		//
-		// The extension pattern is deliberately just `.ph` — the WordPress
-		// hardening block everybody copies writes `\.ph(p[3457]?|t|tml)$`, so
-		// anchoring on a literal `.php` misses the most common form of both.
-		if ( $file['in_uploads'] && '.htaccess' === $name
-			&& preg_match( '/^\s*<Files(?:Match)?\s+[^>]*\.ph/im', $file['content'] ) ) {
-			$denies     = preg_match(
-				'/^\s*(?:Deny\s+from\s+all|Require\s+all\s+denied|Require\s+ip)/im',
-				$file['content']
+			$mapped[ $mapping['line'] ] = true;
+			$findings[]                 = self::finding(
+				array(
+					'id'       => 'htaccess_nonphp_handler',
+					'severity' => Handler_Map::is_high_risk( $extensions ) ? self::CRITICAL : self::WARNING,
+					'label'    => 'Makes files that are not PHP run as PHP',
+					'detail'   => sprintf(
+						'%s run as PHP in this folder and below. A server that executes a data, '
+						. 'cache or media file is how planted code hides in a file no scanner reads '
+						. 'as code; unless you put this line here on purpose, remove it.',
+						self::describe_extensions( $extensions )
+					),
+				),
+				$file,
+				$mapping['line'],
+				$mapping['directive']
 			);
-			$findings[] = $denies
-				? self::finding(
-					array(
-						'id'       => 'htaccess_uploads_hardened',
-						'severity' => self::INFO,
-						'label'    => 'PHP execution is blocked in the uploads folder',
-						'detail'   => 'This folder refuses to run PHP files, which is the standard '
-							. 'fix for the most common way a WordPress site is re-infected. '
-							. 'Nothing to do.',
-					),
-					$file,
-					0,
-					''
-				)
-				: self::finding(
-					array(
-						'id'       => 'htaccess_uploads_php_allowed',
-						'severity' => self::CRITICAL,
-						'label'    => 'PHP files are named in the uploads folder without being denied',
-						'detail'   => 'A rule about PHP files in a folder that should not contain '
-							. 'any, and it does not deny access to them. The hardening block '
-							. 'everyone copies ends in "Deny from all" or "Require all denied"; '
-							. 'without one of those this is granting something instead.',
-					),
-					$file,
-					0,
-					''
-				);
 		}
-
 		return $findings;
+	}
+
+	/**
+	 * "Files ending in .cache and .tmp", for a finding's detail.
+	 *
+	 * @param array $extensions Non-PHP extensions from `Handler_Map`.
+	 * @return string
+	 */
+	private static function describe_extensions( array $extensions ) {
+		if ( in_array( Handler_Map::ALL, $extensions, true ) ) {
+			return 'All files';
+		}
+		$names = array();
+		foreach ( array_slice( $extensions, 0, 8 ) as $ext ) {
+			$names[] = '' === $ext ? '(no extension)' : '.' . $ext;
+		}
+		return 'Files ending in ' . implode( ', ', $names );
 	}
 
 	/**
@@ -473,7 +341,7 @@ class Config_Scanner {
 	 * as evidence, and a second shape would need a second renderer for the same
 	 * kind of fact.
 	 *
-	 * @param array  $rule    Rule that matched.
+	 * @param array  $rule    `{id, severity, label, detail}`.
 	 * @param array  $file    File it matched in.
 	 * @param int    $line    1-based line number, or 0 for a whole-file finding.
 	 * @param string $excerpt The line itself.

@@ -202,10 +202,26 @@ class Hub_Login {
 		if ( ! isset( $_GET[ self::QUERY_ARG ] ) ) {
 			return;
 		}
+		// The answer to this request is a session cookie, so no shared cache may
+		// keep it. A site behind Cloudflare (or Varnish, or a host's own cache)
+		// with HTML caching on treats the link like any page: it stores the
+		// redirect and strips the Set-Cookie from it, so the browser arrives in
+		// wp-admin with no session and is sent to wp-login.php. Nobody already
+		// signed in ever sees it, since those requests bypass the cache.
+		nocache_headers();
+		if ( ! defined( 'DONOTCACHEPAGE' ) ) {
+			define( 'DONOTCACHEPAGE', true ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedConstantFound -- the page-cache plugins' shared flag.
+		}
+
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
 		$token = (string) wp_unslash( $_GET[ self::QUERY_ARG ] );
 		$user  = self::consume( $token );
 		if ( is_wp_error( $user ) ) {
+			$already = self::already_signed_in_destination();
+			if ( '' !== $already ) {
+				wp_safe_redirect( $already );
+				exit;
+			}
 			wp_die(
 				esc_html( $user->get_error_message() ),
 				esc_html__( 'Sign-in link not accepted', 'bulwarden' ),
@@ -231,6 +247,36 @@ class Hub_Login {
 	}
 
 	/**
+	 * Where a refused link goes when this browser is already an administrator.
+	 *
+	 * A link is often requested twice by the same browser: once to sign in, and
+	 * once more by something the site or the browser does next — a plugin that
+	 * reloads the current URL after `wp_login` (custom login-URL and 2FA plugins
+	 * do), a session that was already open on the site, or the hand-off page's
+	 * own button pressed while a slow first request was still answering. The
+	 * first request signs in and the second finds the token spent, so the page
+	 * the operator ends up on said "this sign-in link is not valid any more" over
+	 * a session that is in fact signed in (1.36.1).
+	 *
+	 * A refused token grants nothing here: the browser is sent where it could
+	 * already go with the cookie it is already holding. Nobody without an
+	 * administrator session is redirected, and nothing is consumed or minted, so
+	 * the single-use rule is untouched — this only stops the error page being
+	 * shown to someone the error is not about.
+	 *
+	 * @return string admin URL, or '' when the error page is the right answer.
+	 */
+	public static function already_signed_in_destination() {
+		if ( ! function_exists( 'is_user_logged_in' ) || ! is_user_logged_in() ) {
+			return '';
+		}
+		if ( ! current_user_can( 'manage_options' ) ) {
+			return '';
+		}
+		return admin_url();
+	}
+
+	/**
 	 * Validate and consume one token, returning the user to sign in.
 	 *
 	 * Separated from the redirect so it can be tested without a browser. The
@@ -250,7 +296,11 @@ class Hub_Login {
 		$record = get_transient( $key );
 		delete_transient( $key );
 
-		if ( ! is_array( $record ) || empty( $record['user_id'] ) ) {
+		// Reading and deleting the transient is two operations, and two
+		// requests with one link could both read it before either deleted it.
+		// Exactly one of them wins this claim (1.34.0).
+		if ( ! is_array( $record ) || empty( $record['user_id'] )
+			|| ! \JGMaintenance\Support\Once::claim( 'login_' . $token, self::TTL * 2 ) ) {
 			return self::refuse( 'unknown_or_expired' );
 		}
 		if ( ! self::is_enabled() ) {

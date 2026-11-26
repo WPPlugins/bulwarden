@@ -5,7 +5,7 @@
  * This exists so the hub can show a **diff** for a checksum mismatch. Layer A
  * can only ever report a fact — "this file is not byte-for-byte what was
  * published" — and that fact is unactionable on its own: a caching plugin
- * rewriting a bundled stylesheet and a backdoor appended to a core file produce
+ * rewriting a bundled stylesheet and planted code appended to a core file produce
  * the identical finding. The only thing that separates them is *what changed*,
  * which nobody can see without both versions of the file. The hub already knows
  * where to fetch the published original (the finding's `reference`, see
@@ -64,6 +64,53 @@ class File_Reader {
 	);
 
 	/**
+	 * Basename shapes never returned, whatever the scan says (case-insensitive).
+	 *
+	 * The finding gate below used to be the whole model, and the hub's own rule
+	 * channel defeated it: a hub filename rule naming `.env` or an SSH private key, or a
+	 * content rule matching everything, makes that file a finding, and a
+	 * finding made the file readable. Rule authoring is a lower privilege than
+	 * holding a site's pairing, so it must not buy a read of a secret. Every
+	 * shape here is a credential, a key, a dump or a copy of one, and none is
+	 * a file a checksum diff is ever about.
+	 *
+	 * @var string[]
+	 */
+	const NEVER_PATTERNS = array(
+		'/^wp-config/i',
+		'/^local-config\.php$/i',
+		'/^\.env/i',
+		'/^\.htpasswd/i',
+		'/^\.git-credentials$/i',
+		'/^id_(rsa|dsa|ecdsa|ed25519)/i',
+		'/\.(pem|key|p12|pfx|jks|keystore)$/i',
+		'/\.sql(\.gz|\.bz2|\.zip)?$/i',
+		'/\.(zip|tar|tgz|gz|bz2|7z|rar)$/i',
+		'/\.tar\./i',
+		'/\.(bak|old|orig|save|swp)$/i',
+		'/~$/',
+	);
+
+	/**
+	 * The finding ids whose file the hub may read — the integrity ids, which
+	 * are the only findings the hub offers a diff for (`malware.INTEGRITY_IDS`
+	 * on its side). Any other id is a claim about a file the hub already
+	 * describes by its path and excerpt, and a finding raised by a hub rule
+	 * (content or filename) must never unlock a read of the file it names.
+	 *
+	 * @var string[]
+	 */
+	const READABLE_IDS = array(
+		'core_modified',
+		'core_missing',
+		'plugin_modified',
+		'theme_modified',
+		'asset_file_modified',
+		'doc_file_modified',
+		'core_host_modified',
+	);
+
+	/**
 	 * Read a flagged file.
 	 *
 	 * @param string $relative Site-relative path, as it appears in the finding.
@@ -83,7 +130,7 @@ class File_Reader {
 			return new WP_Error( 'bulw_bad_path', __( 'No usable file path was given.', 'bulwarden' ), array( 'status' => 400 ) );
 		}
 
-		if ( in_array( strtolower( $relative ), self::$never, true ) ) {
+		if ( in_array( strtolower( $relative ), self::$never, true ) || self::is_secret_shaped( $relative ) ) {
 			return new WP_Error( 'bulw_path_denied', __( 'That file is never readable.', 'bulwarden' ), array( 'status' => 403 ) );
 		}
 
@@ -149,7 +196,7 @@ class File_Reader {
 			'size'     => strlen( $contents ),
 			'md5'      => md5( $contents ),
 			// Always base64: a modified file is as likely to be a rewritten image
-			// or a binary-padded webshell as it is to be valid UTF-8, and a JSON
+			// or a binary-padded remote-control script as it is to be valid UTF-8, and a JSON
 			// body cannot carry arbitrary bytes any other way.
 			'encoding' => 'base64',
 			'contents' => base64_encode( $contents ), // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode -- transport encoding for a binary-safe JSON payload, not obfuscation.
@@ -204,11 +251,31 @@ class File_Reader {
 			if ( ! is_array( $finding ) || empty( $finding['path'] ) ) {
 				continue;
 			}
+			$id = isset( $finding['id'] ) ? (string) $finding['id'] : '';
+			if ( ! in_array( $id, self::READABLE_IDS, true ) ) {
+				continue;
+			}
 			if ( self::normalize( $finding['path'] ) === $relative ) {
 				return true;
 			}
 		}
 
+		return false;
+	}
+
+	/**
+	 * Whether a path's basename has the shape of a secret (`NEVER_PATTERNS`).
+	 *
+	 * @param string $relative Normalized site-relative path.
+	 * @return bool
+	 */
+	public static function is_secret_shaped( $relative ) {
+		$base = basename( str_replace( '\\', '/', (string) $relative ) );
+		foreach ( self::NEVER_PATTERNS as $pattern ) {
+			if ( preg_match( $pattern, $base ) ) {
+				return true;
+			}
+		}
 		return false;
 	}
 }

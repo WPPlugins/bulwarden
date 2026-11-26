@@ -1,5 +1,17 @@
 <?php
 /**
+ * Counts the plugins on disk and reports where WordPress' own list disagrees.
+ *
+ * @package JGMaintenance
+ */
+
+namespace JGMaintenance\Scan;
+
+defined( 'ABSPATH' ) || exit;
+
+/**
+ * Counts the plugins on disk and reports where WordPress' own list disagrees.
+ *
  * An independent count of the plugins on disk, taken without asking WordPress —
  * and compared against the answer WordPress gives.
  *
@@ -44,7 +56,7 @@
  * **Must-use plugins are a different problem with the same shape.** There is no
  * cache to poison — `get_mu_plugins()` is uncached, unfiltered, and lists even a
  * file with no header (under its own filename). What makes `mu-plugins` the
- * favourite place to put a backdoor is the loader instead: `wp_get_mu_plugins()`
+ * favourite place to put planted code is the loader instead: `wp_get_mu_plugins()`
  * `include_once`s **every `.php` file directly in the directory**, so presence
  * *is* activation. No `active_plugins` row is written, no admin action is
  * needed, wordpress.org publishes no checksums to verify any of it against, and
@@ -76,16 +88,6 @@
  * exists to prevent. `info` keeps them off the alert path (`alert_kind()` only
  * considers critical and warning) while still putting them, and the names of
  * whatever they conceal, in front of an operator.
- *
- * @package JGMaintenance
- */
-
-namespace JGMaintenance\Scan;
-
-defined( 'ABSPATH' ) || exit;
-
-/**
- * Counts the plugins on disk and reports where WordPress' own list disagrees.
  */
 class Plugin_Census {
 
@@ -409,6 +411,14 @@ class Plugin_Census {
 			$file = $entry['file'];
 			$path = $root . '/' . $file;
 
+			// The safe-boot file this build wrote, byte for byte. Anything else
+			// of that name is graded like every other must-use plugin.
+			if ( class_exists( \JGMaintenance\Support\Safe_Boot::class )
+				&& \JGMaintenance\Support\Safe_Boot::FILE === $file
+				&& \JGMaintenance\Support\Safe_Boot::is_ours( $path ) ) {
+				continue;
+			}
+
 			if ( ! $entry['listed'] ) {
 				if ( ! is_readable( $path ) ) {
 					// `include_once` cannot run it either, and we cannot read it
@@ -550,7 +560,7 @@ class Plugin_Census {
 	 * This re-derives core's "silence is golden" exemption from what the file
 	 * does instead of from its size. Core drops `index.php` from the must-use
 	 * list whenever it is 30 bytes or less, and `<?php include"x";` is eighteen
-	 * of them, so size alone is a gap somebody can fit a backdoor through. A file
+	 * of them, so size alone is a gap somebody can fit planted code through. A file
 	 * that cannot be read or tokenized is **not** inert: the exemption has to
 	 * fail towards reporting.
 	 *
@@ -717,7 +727,7 @@ class Plugin_Census {
 	 */
 	private static function mu_identity( array $entry ) {
 		if ( '' === $entry['name'] ) {
-			return 'No plugin header — WordPress lists this one under its filename.';
+			return 'No plugin header; WordPress lists this one under its filename.';
 		}
 
 		$identity = 'Plugin Name: ' . $entry['name'];

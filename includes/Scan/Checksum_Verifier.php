@@ -1,5 +1,17 @@
 <?php
 /**
+ * Verifies core and plugin files against their published checksums.
+ *
+ * @package JGMaintenance
+ */
+
+namespace JGMaintenance\Scan;
+
+defined( 'ABSPATH' ) || exit;
+
+/**
+ * Verifies core and plugin files against their published checksums.
+ *
  * File-integrity verification against wordpress.org (scan Layer A).
  *
  * The highest-confidence check in the whole scan: WordPress publishes an
@@ -45,16 +57,6 @@
  * match proves the file is byte-identical to what was published, so `Scan_Manager`
  * skips Layer B's pattern matching on it entirely — a signature inside code the
  * vendor actually shipped is not evidence of anything on this particular site.
- *
- * @package JGMaintenance
- */
-
-namespace JGMaintenance\Scan;
-
-defined( 'ABSPATH' ) || exit;
-
-/**
- * Verifies core and plugin files against their published checksums.
  */
 class Checksum_Verifier {
 
@@ -283,6 +285,26 @@ class Checksum_Verifier {
 				continue; // Unreadable; not evidence of anything.
 			}
 			if ( $modified ) {
+				// A hosting provider's own hook lines (GoDaddy) and nothing else:
+				// proved against the published file, never assumed from the
+				// path. See Host_Patch for why the name alone must not decide.
+				$host = Host_Patch::host_for( $path, $relative, $version, self::acceptable_hashes( $expected ) );
+				if ( '' !== $host ) {
+					if ( ! ( class_exists( __NAMESPACE__ . '\Rule_Set' ) && Rule_Set::is_withdrawn( Host_Patch::ID ) ) ) {
+						$findings[] = array(
+							'type'      => Host_Patch::ID,
+							'id'        => Host_Patch::ID,
+							'severity'  => 'info',
+							'label'     => 'A WordPress core file carries changes made by the hosting provider',
+							'path'      => $relative,
+							'line'      => 0,
+							'excerpt'   => sprintf( 'Changed by %s: only the host\'s own hooks were added; everything else matches WordPress %s.', $host, $version ),
+							'host'      => $host,
+							'reference' => self::reference( 'core', '', $version, $relative, $expected, $measured ),
+						);
+					}
+					continue;
+				}
 				$findings[] = array(
 					'type'      => 'core_modified',
 					'id'        => 'core_modified',
@@ -352,7 +374,7 @@ class Checksum_Verifier {
 					continue;
 				}
 				// Only executable file types are worth flagging — a stray .txt
-				// in wp-includes is untidy, a stray .php is a backdoor.
+				// in wp-includes is untidy, a stray .php is planted code.
 				$ext = strtolower( (string) pathinfo( $path, PATHINFO_EXTENSION ) );
 				if ( ! in_array( $ext, array( 'php', 'phtml', 'phar', 'inc', 'js' ), true ) ) {
 					continue;
@@ -539,6 +561,9 @@ class Checksum_Verifier {
 			if ( null === $modified ) {
 				continue;
 			}
+			if ( $modified && self::shipped_by_core( $path, 'wp-content/plugins/' . $slug . '/' . $relative ) ) {
+				$modified = false; // Core's own bundled copy — see shipped_by_core().
+			}
 			if ( $modified ) {
 				$site_path = 'wp-content/plugins/' . $slug . '/' . $relative;
 				$reference = self::reference( 'plugin', $slug, $version, $relative, $expected );
@@ -628,6 +653,9 @@ class Checksum_Verifier {
 			if ( null === $modified ) {
 				continue;
 			}
+			if ( $modified && self::shipped_by_core( $path, 'wp-content/themes/' . $slug . '/' . $relative ) ) {
+				$modified = false; // Core's own bundled copy — see shipped_by_core().
+			}
 			if ( $modified ) {
 				$site_path = 'wp-content/themes/' . $slug . '/' . $relative;
 				$reference = self::reference( 'theme', $slug, $version, $relative, $expected );
@@ -667,6 +695,55 @@ class Checksum_Verifier {
 			'checked'        => true,
 			'verified_paths' => $verified_paths,
 		);
+	}
+
+	/**
+	 * Core manifests already fetched in this request, keyed `version|locale`.
+	 *
+	 * @var array
+	 */
+	private static $core_manifests = array();
+
+	/**
+	 * Whether a plugin or theme file is byte-for-byte the copy WordPress core
+	 * itself installed with the release on disk.
+	 *
+	 * Core bundles a default theme or two (and Akismet, Hello Dolly) and lists
+	 * every one of their files in its *own* manifest. Those copies are not
+	 * always the bytes of the same version's package on wordpress.org: WordPress
+	 * 7.1 ships Twenty Twenty-Five 1.5 with `Tested up to: 7.1` in its
+	 * `style.css` header and a `style.min.css` minified with two properties the
+	 * other way round, where the theme's own 1.5 zip says `7.0` and has them in
+	 * source order. Judged against the package alone, every untouched 7.1 site
+	 * then carried an `asset_file_modified` warning — an alert and a badge on a
+	 * fresh install. Matching the core manifest for the same site path is
+	 * matching a hash wordpress.org published for this exact release, so it is
+	 * as clean as matching the package's.
+	 *
+	 * Asked only for a file that already failed its package hash, so a scan of a
+	 * site with nothing modified fetches no core manifest it would not otherwise
+	 * have fetched. A file that matches neither is still the finding it was.
+	 *
+	 * @param string $path      Absolute file path.
+	 * @param string $site_path Site-relative path, as core's manifest keys it.
+	 * @return bool
+	 */
+	private static function shipped_by_core( $path, $site_path ) {
+		$root    = trailingslashit( wp_normalize_path( ABSPATH ) );
+		$version = (string) self::core_version_from_disk( $root );
+		$locale  = self::core_package_locale( $root );
+		if ( '' === $version ) {
+			return false;
+		}
+		$key = $version . '|' . $locale;
+		if ( ! array_key_exists( $key, self::$core_manifests ) ) {
+			$fetched                      = self::fetch_core_checksums( $version, $locale );
+			self::$core_manifests[ $key ] = $fetched['checksums'];
+		}
+		if ( ! isset( self::$core_manifests[ $key ][ $site_path ] ) ) {
+			return false;
+		}
+		return false === self::is_modified( $path, self::$core_manifests[ $key ][ $site_path ] );
 	}
 
 	/**

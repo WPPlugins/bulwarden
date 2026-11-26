@@ -66,7 +66,14 @@ $contact_button = $support_email && ! empty( $show_contact );
 	<?php if ( ! empty( $unpaired ) ) : ?>
 		<p class="bulw-support-detail">
 			<?php if ( ! empty( $can_connect ) ) : ?>
-				<a class="button button-primary" href="<?php echo esc_url( $connect_url ); ?>"><?php esc_html_e( 'Connect this site', 'bulwarden' ); ?></a>
+				<?php $signup_url = \JGMaintenance\Support\Intro_Request::signup_url(); ?>
+				<?php if ( '' !== $signup_url ) : ?>
+					<a class="button button-primary" href="<?php echo esc_url( $signup_url ); ?>" target="_blank" rel="noopener noreferrer">
+						<?php esc_html_e( 'Start a free trial', 'bulwarden' ); ?>
+						<span class="screen-reader-text"><?php esc_html_e( '(opens in a new tab)', 'bulwarden' ); ?></span>
+					</a>
+				<?php endif; ?>
+				<a class="button<?php echo '' === $signup_url ? ' button-primary' : ''; ?>" href="<?php echo esc_url( $connect_url ); ?>"><?php esc_html_e( 'Connect this site', 'bulwarden' ); ?></a>
 			<?php else : ?>
 				<?php esc_html_e( 'Ask whoever administers this site to finish connecting it.', 'bulwarden' ); ?>
 			<?php endif; ?>

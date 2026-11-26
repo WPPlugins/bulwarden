@@ -9,6 +9,7 @@
 namespace JGMaintenance;
 
 use JGMaintenance\Support\Audit_Log;
+use JGMaintenance\Support\Safe_Boot;
 use JGMaintenance\Support\Settings_Store;
 
 defined( 'ABSPATH' ) || exit;
@@ -39,6 +40,19 @@ class Activator {
 
 		// Create (or migrate) the local audit-log table. dbDelta is idempotent.
 		Audit_Log::install();
+
+		// The site activity log's table (contract #24); a new table starts a
+		// new epoch for the hub.
+		if ( class_exists( Support\Activity_Log::class ) ) {
+			Support\Activity_Log::install();
+		}
+
+		// The must-use file that lets a rollback reach a site whose other
+		// plugins fatal on every request (see Support\Safe_Boot). A failure is
+		// reported in /health, never raised on activation.
+		if ( class_exists( Safe_Boot::class ) ) {
+			Safe_Boot::install();
+		}
 
 		flush_rewrite_rules();
 	}

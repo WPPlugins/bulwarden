@@ -11,6 +11,7 @@ use JGMaintenance\Admin\Connect_Notice;
 use JGMaintenance\Admin\Settings;
 use JGMaintenance\Admin\Support_Card;
 use JGMaintenance\Backup\Backup_Manager;
+use JGMaintenance\Client\Check_User;
 use JGMaintenance\Client\Hub_Login;
 use JGMaintenance\Client\Mail_Monitor;
 use JGMaintenance\Client\RestController;
@@ -93,8 +94,33 @@ final class Plugin {
 		// runs on `init` at priority 1. Hook-only and static, like Install_Watch.
 		Hub_Login::init();
 
+		// The hub's read-only check account (1.36.0): keeps it from signing in
+		// with a password and from seeing an admin bar the pages it checks
+		// would not show a visitor. Hook-only and static, like Hub_Login.
+		Check_User::init();
+
 		// Background backup runner (scheduled from the /backup REST trigger).
 		add_action( Backup_Manager::CRON_HOOK, array( Backup_Manager::class, 'run' ), 10, 3 );
+		// Since 1.53.0 a backup works to a per-tick budget too, and picks itself
+		// back up here, which is also its watchdog (see Backup_Manager::run()).
+		// Guarded: an interrupted update can pair this file with an older
+		// Backup_Manager that has neither (the mixed-tree rule in CLAUDE.md).
+		if ( defined( Backup_Manager::class . '::CRON_HOOK_RESUME' ) ) {
+			add_action( Backup_Manager::CRON_HOOK_RESUME, array( Backup_Manager::class, 'resume' ) );
+		}
+		// Since 1.66.0 every wp-cron request first re-queues a backup whose
+		// start event another request's cron rewrite erased (rearm_pending()).
+		// `init` runs before wp-cron.php reads the due events.
+		if ( method_exists( Backup_Manager::class, 'rearm_pending' ) ) {
+			add_action(
+				'init',
+				static function () {
+					if ( wp_doing_cron() ) {
+						Backup_Manager::rearm_pending();
+					}
+				}
+			);
+		}
 
 		// Background restore runner (scheduled from the /restore REST trigger).
 		// Like the scanner below, a restore works to a per-tick budget and picks
@@ -130,6 +156,56 @@ final class Plugin {
 		// site its dashboard.
 		Install_Watch::init();
 		$this->schedule_install_watch();
+
+		// Enforce the agency's `lock` plugin policy, if set: block new plugin
+		// installation and activation (1.39.0). Hook-only and static like
+		// Install_Watch; it returns immediately unless the policy is `lock`.
+		\JGMaintenance\Support\Plugin_Lock::init();
+
+		// The one-click security fixes the hub can switch on (1.49.0). Static
+		// and hook-only; one autoloaded option read when nothing is on.
+		if ( class_exists( \JGMaintenance\Support\Hardening::class ) ) {
+			\JGMaintenance\Support\Hardening::init();
+		}
+
+		// Google Fonts served from the site itself, once the hub switched it
+		// on (1.51.0, contract #20). Static and hook-only; one autoloaded
+		// option read when it is off.
+		if ( class_exists( \JGMaintenance\Support\Local_Fonts::class ) ) {
+			\JGMaintenance\Support\Local_Fonts::init();
+		}
+
+		// The maintenance page the hub switches on (1.59.0, contract #23).
+		// Static and hook-only; one autoloaded option read when it is off, and
+		// an end time that has passed switches it off here, on this request.
+		if ( class_exists( \JGMaintenance\Support\Maintenance_Mode::class ) ) {
+			\JGMaintenance\Support\Maintenance_Mode::init();
+		}
+
+		// The site activity log the hub pulls (1.60.0, contract #24): sign-ins,
+		// role changes, plugin/theme/core changes, content, key settings.
+		// Static and hook-only; each event is one INSERT that never throws.
+		if ( class_exists( \JGMaintenance\Support\Activity_Log::class ) ) {
+			\JGMaintenance\Support\Activity_Log::init();
+			$this->schedule_activity_prune();
+		}
+	}
+
+	/**
+	 * Make sure the activity log's daily pruning is on the schedule.
+	 *
+	 * Re-checked on every boot for `schedule_rule_sync()`'s reason.
+	 *
+	 * @return void
+	 */
+	private function schedule_activity_prune() {
+		try {
+			if ( ! wp_next_scheduled( Support\Activity_Log::PRUNE_HOOK ) ) {
+				wp_schedule_event( time() + HOUR_IN_SECONDS, 'daily', Support\Activity_Log::PRUNE_HOOK );
+			}
+		} catch ( \Throwable $e ) {
+			return;
+		}
 	}
 
 	/**
@@ -211,6 +287,14 @@ final class Plugin {
 			return;
 		}
 		Audit_Log::install();
+		if ( class_exists( Support\Activity_Log::class ) ) {
+			Support\Activity_Log::install();
+		}
+		// The safe-boot file carries this version, so every release rewrites it
+		// (an update does not run the activation hook).
+		if ( class_exists( Support\Safe_Boot::class ) && method_exists( Support\Safe_Boot::class, 'install' ) ) {
+			Support\Safe_Boot::install();
+		}
 		update_option( 'bulw_db_version', BULW_VERSION, false );
 	}
 

@@ -1,7 +1,19 @@
 <?php
 /**
- * The signature table the scanner actually runs: what this plugin ships, plus
- * what the hub publishes, minus what the hub has withdrawn.
+ * Merges the built-in signature table with the hub's published one.
+ *
+ * @package JGMaintenance
+ */
+
+namespace JGMaintenance\Scan;
+
+defined( 'ABSPATH' ) || exit;
+
+/**
+ * Merges the built-in signature table with the hub's published one.
+ *
+ * The signature table the scanner actually runs: the hub's built-in table plus
+ * the hub's own additions, minus what the hub has withdrawn.
  *
  * Layer B is a list of regular expressions, and holding all of them in the
  * plugin made every new signature a plugin release — build it, publish it, wait
@@ -12,17 +24,20 @@
  * every agency in the product dismissed the same false positive by hand.
  *
  * So the hub publishes the table (`GET /api/scanner/rules`) and `Rule_Sync`
- * fetches it. This class is where the two halves meet, and the merge rule is the
+ * fetches it. This class is where the halves meet, and the merge rule is the
  * whole of it:
  *
- *   built-in patterns  −  the ids the hub withdrew  +  the hub's own rules
+ *   built-in table  −  the ids the hub withdrew  +  the hub's own rules
  *
- * **A site that has never reached a hub keeps its own table, whole.** Absence
- * grants and never takes away — the direction every switch in this product
- * travels, and here it is load-bearing: the alternative is a fresh install, or
- * one whose hub is down, scanning for nothing at all. The stored copy is
- * likewise kept and used until it is replaced, so a hub outage costs a scan
- * nothing.
+ * **Since 1.42.0 the built-in table comes from the hub as well** (`builtin`,
+ * `builtin_database`, `builtin_drops` in the stored payload). Until then it was
+ * a method of `Signature_Scanner`, and a file holding several dozen remote-control script
+ * fingerprints is exactly what a hosting provider's malware scanner looks for:
+ * sites were suspended over this plugin's own detector. The plugin now ships
+ * no signature at all. The cost is that a site which has never fetched the
+ * table scans without one — so `status()` says so, the scan result carries it,
+ * and the hub never calls such a scan clean. The stored copy is kept and used
+ * until it is replaced, so a hub outage costs a scan nothing.
  *
  * **Nothing arriving from the hub is trusted to be a valid pattern.** A regex
  * runs against every file on this server; one that does not compile makes
@@ -45,16 +60,6 @@
  * where the scan reads — a scope only ever narrows, and no kind names a folder
  * outside the walk — because a hub that could point the scanner anywhere could
  * read anything, and the excerpt would carry it home.
- *
- * @package JGMaintenance
- */
-
-namespace JGMaintenance\Scan;
-
-defined( 'ABSPATH' ) || exit;
-
-/**
- * Merges the built-in signature table with the hub's published one.
  */
 class Rule_Set {
 
@@ -63,6 +68,12 @@ class Rule_Set {
 
 	/** Most remote rules accepted, matching the hub's own cap. */
 	const MAX_RULES = 400;
+
+	/** Most built-in content rules accepted. */
+	const MAX_BUILTIN_RULES = 400;
+
+	/** Finding id every built-in drop raises (`Exploit_Traces`). */
+	const DROP_ID = 'exploit_dropped_file';
 
 	/** Most filename, executable and database rules accepted, each. */
 	const MAX_KIND_RULES = 200;
@@ -130,10 +141,9 @@ class Rule_Set {
 	/**
 	 * The signature table to scan with.
 	 *
-	 * @param array $builtin The plugin's own table.
 	 * @return array
 	 */
-	public static function patterns( array $builtin ) {
+	public static function patterns() {
 		if ( null !== self::$merged ) {
 			return self::$merged;
 		}
@@ -146,22 +156,26 @@ class Rule_Set {
 			}
 		}
 
+		// The hub already leaves out what it withdrew; filtering again costs
+		// nothing and keeps the two lists from ever disagreeing on a site.
 		$merged = array();
-		foreach ( $builtin as $rule ) {
-			if ( ! isset( $withdrawn[ $rule['id'] ] ) ) {
-				$merged[] = $rule;
+		$seen   = array();
+		foreach ( self::builtin_rules( $stored ) as $rule ) {
+			if ( isset( $withdrawn[ $rule['id'] ] ) || isset( $seen[ $rule['id'] ] ) ) {
+				continue;
 			}
-		}
-
-		$seen = array();
-		foreach ( $merged as $rule ) {
 			$seen[ $rule['id'] ] = true;
+			$merged[]            = $rule;
 		}
 
 		$count = 0;
-		foreach ( array_merge( self::remote_rules( $stored ), self::scoped_rules( $stored ) ) as $rule ) {
+		// A scoped rule only goes to a scanner that can honour its scope. After an
+		// interrupted swap a pre-1.31 Signature_Scanner can sit beside this file,
+		// and it would run a rule written for one folder over every file.
+		$scoped = method_exists( __NAMESPACE__ . '\Signature_Scanner', 'applicable' ) ? self::scoped_rules( $stored ) : array();
+		foreach ( array_merge( self::remote_rules( $stored ), $scoped ) as $rule ) {
 			if ( isset( $seen[ $rule['id'] ] ) ) {
-				// A remote rule may not shadow a built-in id. The hub never
+				// A custom rule may not shadow a built-in id. The hub never
 				// publishes one, but if it did, the finding shape both sides
 				// group by would suddenly mean two different things — and the
 				// one an agency has already written false-positive rules
@@ -194,6 +208,113 @@ class Rule_Set {
 		$stored = Rule_Sync::stored();
 		$list   = isset( $stored['disabled'] ) && is_array( $stored['disabled'] ) ? $stored['disabled'] : array();
 		return in_array( $id, $list, true );
+	}
+
+	/**
+	 * Which signature table a scan runs with: `{state, version, count}`.
+	 *
+	 * `state` is `ok` when the hub's built-in table is stored and `missing`
+	 * when it never arrived — a scan then still verifies checksums and runs
+	 * every structural check, but cannot look for attack code, and the hub
+	 * must not call what it found (nothing, usually) a clean site. Reported in
+	 * the scan result, where the hub reads it (`MalwareScan.signatures`).
+	 *
+	 * @return array{state:string,version:string,count:int}
+	 */
+	public static function status() {
+		$stored = Rule_Sync::stored();
+		return array(
+			'state'   => array_key_exists( 'builtin', $stored ) ? 'ok' : 'missing',
+			'version' => (string) $stored['version'],
+			'count'   => count( self::patterns() ),
+		);
+	}
+
+	/**
+	 * The validated built-in content rules from a stored payload.
+	 *
+	 * @param array $stored Stored payload.
+	 * @return array
+	 */
+	private static function builtin_rules( array $stored ) {
+		$out = array();
+		foreach ( isset( $stored['builtin'] ) && is_array( $stored['builtin'] ) ? $stored['builtin'] : array() as $rule ) {
+			$valid = self::validate( $rule );
+			if ( null !== $valid ) {
+				$out[] = $valid;
+			}
+			if ( count( $out ) >= self::MAX_BUILTIN_RULES ) {
+				break;
+			}
+		}
+		return $out;
+	}
+
+	/**
+	 * The built-in database rules: `{id, severity, label, target, pattern, ...}`.
+	 *
+	 * @return array
+	 */
+	public static function builtin_database_rules() {
+		return self::kind( 'builtin_database', array( __CLASS__, 'validate_database' ) );
+	}
+
+	/**
+	 * The built-in names known campaigns drop: `{campaign, names, patterns}`.
+	 *
+	 * Empty once the hub withdraws `exploit_dropped_file`, the one id they all
+	 * raise.
+	 *
+	 * @return array
+	 */
+	public static function known_drops() {
+		if ( self::is_withdrawn( self::DROP_ID ) ) {
+			return array();
+		}
+		return self::kind( 'builtin_drops', array( __CLASS__, 'validate_drop' ) );
+	}
+
+	/**
+	 * The hub's pattern for one structural check (1.55.0), or '' when it has none.
+	 *
+	 * A check that grades what it found by a pattern — `Shadow_Dirs` asking
+	 * whether a shadowing index branches on a crawler — reads it from here
+	 * rather than carrying it, for the reason the signature table moved to the
+	 * hub: a detection string in a plugin file is what a host's own malware
+	 * scanner quarantines the plugin for. '' (an older hub, or no table yet)
+	 * leaves the check to grade without it.
+	 *
+	 * @param string $id Check id, e.g. `shadow_index_cloaking`.
+	 * @return string Delimited pattern, or ''.
+	 */
+	public static function check_pattern( $id ) {
+		foreach ( self::kind( 'builtin_checks', array( __CLASS__, 'validate_check' ) ) as $check ) {
+			if ( $check['id'] === $id ) {
+				return $check['pattern'];
+			}
+		}
+		return '';
+	}
+
+	/**
+	 * A `builtin_checks` entry, normalized, or null: `{id, pattern}`.
+	 *
+	 * @param mixed $rule Decoded entry.
+	 * @return array|null
+	 */
+	public static function validate_check( $rule ) {
+		if ( ! is_array( $rule ) ) {
+			return null;
+		}
+		$id      = isset( $rule['id'] ) ? (string) $rule['id'] : '';
+		$pattern = isset( $rule['pattern'] ) ? (string) $rule['pattern'] : '';
+		if ( 1 !== preg_match( '/\A[a-z0-9][a-z0-9_-]{0,63}\z/', $id ) || ! self::pattern_is_safe( $pattern ) ) {
+			return null;
+		}
+		return array(
+			'id'      => $id,
+			'pattern' => $pattern,
+		);
 	}
 
 	/**
@@ -389,7 +510,13 @@ class Rule_Set {
 			if ( null === $valid ) {
 				continue;
 			}
-			$identity = isset( $valid['id'] ) ? $valid['id'] : $valid['ext'];
+			if ( isset( $valid['id'] ) ) {
+				$identity = $valid['id'];
+			} elseif ( isset( $valid['ext'] ) ) {
+				$identity = $valid['ext'];
+			} else {
+				$identity = $valid['campaign'];
+			}
 			if ( isset( $seen[ $identity ] ) ) {
 				continue;
 			}
@@ -408,10 +535,8 @@ class Rule_Set {
 	 *
 	 * **Every name pattern must be anchored at both ends.** It is matched
 	 * against a basename, and an unanchored `/luci_/` would call
-	 * `class-luci_helpers.php` a dropped shell; `Exploit_Traces::KNOWN_DROPS`
-	 * anchors each of its own for that reason and this holds the hub to it. A
-	 * pattern that fails is dropped on its own; a rule left with nothing to
-	 * match is dropped whole.
+	 * `class-luci_helpers.php` a dropped shell. A pattern that fails is dropped
+	 * on its own; a rule left with nothing to match is dropped whole.
 	 *
 	 * @param mixed $rule Decoded rule.
 	 * @return array|null
@@ -442,6 +567,44 @@ class Rule_Set {
 		$head['names']    = $names;
 		$head['patterns'] = $patterns;
 		return $head;
+	}
+
+	/**
+	 * A built-in drop entry, normalized, or null: `{campaign, names, patterns}`.
+	 *
+	 * A filename rule without an id of its own — every entry raises
+	 * `exploit_dropped_file` and names its campaign in the excerpt, so the next
+	 * campaign is a row on the hub and never a new id. The names and patterns
+	 * are held to `validate_filename()`'s rules, anchoring included.
+	 *
+	 * @param mixed $rule Decoded entry.
+	 * @return array|null
+	 */
+	public static function validate_drop( $rule ) {
+		if ( ! is_array( $rule ) ) {
+			return null;
+		}
+		$campaign = isset( $rule['campaign'] ) ? trim( (string) $rule['campaign'] ) : '';
+		if ( '' === $campaign || strlen( $campaign ) > 64 || 1 === preg_match( '/[\x00-\x1f]/', $campaign ) ) {
+			return null;
+		}
+		$valid = self::validate_filename(
+			array(
+				'id'       => self::DROP_ID,
+				'severity' => 'critical',
+				'label'    => $campaign,
+				'names'    => isset( $rule['names'] ) ? $rule['names'] : array(),
+				'patterns' => isset( $rule['patterns'] ) ? $rule['patterns'] : array(),
+			)
+		);
+		if ( null === $valid ) {
+			return null;
+		}
+		return array(
+			'campaign' => $campaign,
+			'names'    => $valid['names'],
+			'patterns' => $valid['patterns'],
+		);
 	}
 
 	/**
@@ -572,7 +735,47 @@ class Rule_Set {
 		$body      = substr( $pattern, 1, strrpos( $pattern, $delimiter ) - 1 );
 		$starts    = '^' === substr( $body, 0, 1 ) || '\A' === substr( $body, 0, 2 );
 		$ends      = ( '$' === substr( $body, -1 ) && '\$' !== substr( $body, -2 ) ) || '\z' === substr( $body, -2 );
-		return $starts && $ends;
+		// And the anchors must hold for the *whole* body: `/^luci_|\.php$/` is
+		// anchored on its outer branches only, so it matches any name ending
+		// in `.php` — every PHP file on the site (1.34.0). An alternation at
+		// the top level, outside every group and class, is refused; one inside
+		// a group (`/^(?:a|b)\.php$/`) is what it should be.
+		return $starts && $ends && ! self::has_top_level_alternation( $body );
+	}
+
+	/**
+	 * Whether a pattern body has a `|` outside every group and character class.
+	 *
+	 * @param string $body Pattern body, without delimiters.
+	 * @return bool
+	 */
+	private static function has_top_level_alternation( $body ) {
+		$depth  = 0;
+		$class  = false;
+		$length = strlen( $body );
+		for ( $i = 0; $i < $length; $i++ ) {
+			$char = $body[ $i ];
+			if ( '\\' === $char ) {
+				++$i;
+				continue;
+			}
+			if ( $class ) {
+				if ( ']' === $char ) {
+					$class = false;
+				}
+				continue;
+			}
+			if ( '[' === $char ) {
+				$class = true;
+			} elseif ( '(' === $char ) {
+				++$depth;
+			} elseif ( ')' === $char && $depth > 0 ) {
+				--$depth;
+			} elseif ( '|' === $char && 0 === $depth ) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/**

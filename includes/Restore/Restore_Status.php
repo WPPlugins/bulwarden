@@ -65,16 +65,16 @@ class Restore_Status {
 	 * Seconds of wall clock one tick may use before it saves its cursor and
 	 * hands over to the next one.
 	 *
-	 * Above `WP_CRON_LOCK_TIMEOUT` (60s) on purpose: a cron lock younger than
-	 * that refuses a new spawn, so a shorter budget used to pause and then wait
-	 * for a passing visitor to advance the job. `Restore_Manager::kick_cron()`
-	 * now also treats a lock this tick inherited as its own, so a budget set
-	 * short with `BULW_RESTORE_TICK_BUDGET` is no longer the trap it was — this
-	 * default keeps the margin anyway, because it is also what stops a tick
-	 * costing more in overhead than it spends on work. A host that kills us
-	 * before we reach it is exactly the case the watchdog covers.
+	 * 25 since 1.54.0 (it was 90). Shared hosts that end a PHP process after
+	 * about a minute exist (umtrans.eu on IONOS killed every backup ~65 s in,
+	 * whatever it was doing), and a tick that is always killed before its
+	 * budget runs out never saves the cursor that would let the next one get
+	 * further — the watchdog then restarts the same work for ever. The old
+	 * reason for staying above `WP_CRON_LOCK_TIMEOUT` (60s) is gone:
+	 * `Restore_Manager::kick_cron()` treats a lock this tick inherited as its
+	 * own. Same figure as `Backup_Manager::TICK_BUDGET`.
 	 */
-	const TICK_BUDGET = 90;
+	const TICK_BUDGET = 25;
 
 	/**
 	 * How far ahead the watchdog resumption event is kept scheduled. If the
@@ -244,7 +244,7 @@ class Restore_Status {
 			'log_dropped' => 0,
 		);
 
-		// add_option() is a no-op (returns false) when the row already exists —
+		// add_option() is a no-op (returns false) when the row already exists --
 		// the same atomic "insert if absent" trick WP core relies on elsewhere
 		// as a poor-man's mutex, since two competing requests cannot both win it.
 		if ( add_option( self::OPTION, $status, '', false ) ) {
@@ -743,13 +743,14 @@ class Restore_Status {
 		// whose shape is free to change; `progress` is the same figures `steps`
 		// presents in order, and two spellings of one fact on the wire is how
 		// the two drift apart.
-		unset( $status['job'], $status['work_dir'], $status['cursor'], $status['progress'] );
+		unset( $status['job'], $status['work_dir'], $status['work_tag'], $status['cursor'], $status['progress'] );
 
 		// The *shape* of the job is useful to the hub (what was asked for);
 		// the credentials in it are not.
 		$status['scope']        = isset( $job['scope'] ) ? $job['scope'] : '';
 		$status['files_mode']   = isset( $job['files_mode'] ) ? $job['files_mode'] : '';
 		$status['prefix_mode']  = isset( $job['prefix_mode'] ) ? $job['prefix_mode'] : '';
+		$status['safe_boot']    = ! empty( $job['safe_boot'] );
 		$status['rewrite_urls'] = ! empty( $job['rewrite_urls'] );
 		$status['steps']        = $steps;
 		$status['log']          = self::stored_log( $status );
@@ -883,8 +884,8 @@ class Restore_Status {
 
 		$job      = isset( $status['job'] ) && is_array( $status['job'] ) ? $status['job'] : array();
 		$declared = isset( $job['size_bytes'] ) ? (int) $job['size_bytes'] : 0;
-		$blob     = self::file_size( $work . '/' . Restore_Manager::WORK_BLOB );
-		$archive  = self::file_size( $work . '/' . Restore_Manager::WORK_ARCHIVE );
+		$blob     = self::file_size( $work . '/' . Restore_Manager::work_file( $status, 'blob' ) );
+		$archive  = self::file_size( $work . '/' . Restore_Manager::work_file( $status, 'archive' ) );
 
 		return array(
 			self::STEP_DOWNLOAD => array(

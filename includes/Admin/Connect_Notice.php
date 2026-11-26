@@ -19,6 +19,14 @@
  * string is a dead end — the second button is the whole reason this class is
  * not three lines in `Settings`. See `Support\Intro_Request`.
  *
+ * **And that second person is usually a customer, not a lead.** Somebody who
+ * found Bulwarden in the plugin directory most often wants to run it
+ * themselves, and the hub's pricing page is where they do that — but nothing
+ * here ever said a hub account was something they could simply open, so the
+ * only way forward looked like writing to a stranger and waiting. The trial
+ * button comes first for that reason; the doorbell stays, renamed for the
+ * owner who wants the work done rather than the tool.
+ *
  * **Dismissal snoozes rather than silences.** Per user, in user meta, for
  * `SNOOZE_DAYS`. A permanent dismissal is the honest option for a nag about an
  * optional feature; this is not one — a site that stays unpaired is a site
@@ -111,6 +119,7 @@ class Connect_Notice {
 		}
 
 		$settings_url = Settings::page_url() . '#bulw-connection';
+		$signup_url   = Intro_Request::signup_url();
 		$dismiss_url  = wp_nonce_url(
 			add_query_arg( 'action', self::DISMISS_ACTION, admin_url( 'admin-post.php' ) ),
 			self::DISMISS_ACTION
@@ -121,10 +130,19 @@ class Connect_Notice {
 				<strong><?php echo esc_html( sprintf( /* translators: %s: the plugin name. */ __( '%s is installed but not connected yet.', 'bulwarden' ), Settings::PRODUCT_NAME ) ); ?></strong>
 				<?php esc_html_e( 'Until this site is paired with a maintenance hub it is not being backed up, scanned or watched — the plugin is waiting, not working.', 'bulwarden' ); ?>
 			</p>
+			<?php if ( '' !== $signup_url ) : ?>
+				<p><?php esc_html_e( 'Installed it yourself? Start a free trial on the Bulwarden hub, then connect this site to your new account with its connect string. If a provider asked you to install it, connect it to them instead.', 'bulwarden' ); ?></p>
+			<?php endif; ?>
 			<p>
-				<a class="button button-primary" href="<?php echo esc_url( $settings_url ); ?>"><?php esc_html_e( 'Connect this site', 'bulwarden' ); ?></a>
+				<?php if ( '' !== $signup_url ) : ?>
+					<a class="button button-primary" href="<?php echo esc_url( $signup_url ); ?>" target="_blank" rel="noopener noreferrer">
+						<?php esc_html_e( 'Start a free trial', 'bulwarden' ); ?>
+						<span class="screen-reader-text"><?php esc_html_e( '(opens in a new tab)', 'bulwarden' ); ?></span>
+					</a>
+				<?php endif; ?>
+				<a class="button<?php echo '' === $signup_url ? ' button-primary' : ''; ?>" href="<?php echo esc_url( $settings_url ); ?>"><?php esc_html_e( 'Connect this site', 'bulwarden' ); ?></a>
 				<?php if ( Intro_Request::is_available() ) : ?>
-					<a class="button" href="<?php echo esc_url( Settings::page_url() . '#bulw-no-provider' ); ?>"><?php esc_html_e( 'I don’t have a maintenance provider', 'bulwarden' ); ?></a>
+					<a class="button" href="<?php echo esc_url( Settings::page_url() . '#bulw-no-provider' ); ?>"><?php esc_html_e( 'Have someone look after it for me', 'bulwarden' ); ?></a>
 				<?php endif; ?>
 				<a class="bulw-notice__dismiss" href="<?php echo esc_url( $dismiss_url ); ?>">
 				<?php

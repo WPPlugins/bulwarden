@@ -27,8 +27,9 @@
  * `classify()` reads the file with PHP's own tokenizer and accepts exactly
  * those: nothing but comments and whitespace; or an **unconditional** `exit` /
  * `die` first (after at most a `header()` call), after which nothing can run;
- * or a **conditional** `ABSPATH` guard with *nothing* after it. A conditional
- * guard followed by code is not accepted, because a backdoor `include`d from
+ * or a **conditional** `ABSPATH` guard with *nothing* after it; or (1.35.0) a
+ * lone `return` of a literal, the shape of a generated data file. A conditional
+ * guard followed by code is not accepted, because planted code `include`d from
  * elsewhere runs straight past it — that is the shape the check exists for. An
  * `exit()` whose argument is a call (`die(system('id'))`) is not accepted
  * either. A file that cannot be read or tokenized is reported: the exemption has
@@ -180,7 +181,87 @@ class Upload_Php {
 		if ( preg_match( '/\A' . self::GUARD . '\z/', $code ) ) {
 			return '';
 		}
+		// A file that returns a literal and does nothing else (1.35.0).
+		if ( self::is_literal_return( $tokens ) ) {
+			return '';
+		}
 		return substr( preg_replace( '/\s+/', ' ', $raw ), 0, 160 );
+	}
+
+	/**
+	 * The lower-cased code of a file with whitespace, comments and inline text
+	 * dropped — the form `classify()` and `KNOWN_WRITERS` match against.
+	 *
+	 * @param string $source File contents.
+	 * @return string `''` when the file could not be tokenized, or holds no code.
+	 */
+	public static function code_of( $source ) {
+		$tokens = @token_get_all( (string) $source ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+		if ( ! is_array( $tokens ) ) {
+			return '';
+		}
+		$quiet = array( T_OPEN_TAG, T_CLOSE_TAG, T_WHITESPACE, T_COMMENT, T_DOC_COMMENT, T_INLINE_HTML );
+		$code  = '';
+		foreach ( $tokens as $token ) {
+			if ( is_array( $token ) && in_array( $token[0], $quiet, true ) ) {
+				continue;
+			}
+			$code .= strtolower( is_array( $token ) ? $token[1] : $token );
+		}
+		return $code;
+	}
+
+	/**
+	 * Whether the file's only statement is `return` of a literal: strings,
+	 * numbers, `true`/`false`/`null` and arrays of them.
+	 *
+	 * The shape of a generated data file — Acorn's package and service
+	 * manifests, a config cache — and inert however it is reached: requested
+	 * directly it outputs nothing, and `include`d it only hands data back, so a
+	 * implant would have to live in whatever includes it. Decided token by
+	 * token rather than by regex, because a string literal can hold anything:
+	 * a double-quoted string that interpolates is a different token and fails.
+	 *
+	 * @param array $tokens `token_get_all()` output.
+	 * @return bool
+	 */
+	private static function is_literal_return( array $tokens ) {
+		$quiet    = array( T_OPEN_TAG, T_CLOSE_TAG, T_WHITESPACE, T_COMMENT, T_DOC_COMMENT, T_INLINE_HTML );
+		$literals = array( T_ARRAY, T_CONSTANT_ENCAPSED_STRING, T_LNUMBER, T_DNUMBER, T_DOUBLE_ARROW );
+		$state    = 'start';
+		foreach ( $tokens as $token ) {
+			if ( is_array( $token ) && in_array( $token[0], $quiet, true ) ) {
+				continue;
+			}
+			if ( 'end' === $state ) {
+				return false; // Anything after the return's semicolon.
+			}
+			if ( 'start' === $state ) {
+				if ( ! is_array( $token ) || T_RETURN !== $token[0] ) {
+					return false;
+				}
+				$state = 'value';
+				continue;
+			}
+			if ( ! is_array( $token ) ) {
+				if ( ';' === $token ) {
+					$state = 'end';
+					continue;
+				}
+				if ( ! in_array( $token, array( '[', ']', '(', ')', ',', '-' ), true ) ) {
+					return false;
+				}
+				continue;
+			}
+			if ( in_array( $token[0], $literals, true ) ) {
+				continue;
+			}
+			if ( T_STRING === $token[0] && in_array( strtolower( $token[1] ), array( 'true', 'false', 'null' ), true ) ) {
+				continue;
+			}
+			return false;
+		}
+		return 'end' === $state;
 	}
 
 	/**

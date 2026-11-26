@@ -28,7 +28,7 @@
  * restore that silently gave up its safety net is the thing to avoid.
  *
  * `LOCK` is deliberately not probed. UpdraftPlus probes it, but its own
- * `lock_table()` has been a `return true;` stub for years — a fair signal about
+ * `lock_table()` has been a `return true;` stub for years -- a fair signal about
  * how much the answer was worth.
  *
  * @package JGMaintenance

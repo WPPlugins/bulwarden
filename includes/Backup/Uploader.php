@@ -58,9 +58,17 @@ class Uploader {
 	 * @param callable|null $on_progress Optional callback invoked periodically during
 	 *                                   the transfer as ($uploaded_bytes, $total_bytes, $speed_bps).
 	 *                                   Honored on the chunked and curl paths.
+	 * @param callable|null $should_pause Optional; on the chunked path, checked
+	 *                                    after each chunk the hub accepted. When
+	 *                                    it returns true the transfer stops and
+	 *                                    `$paused` is set: a later call picks up
+	 *                                    where the hub's spool stands (1.53.0).
+	 * @param bool          $paused       Out param: true when the call stopped
+	 *                                    for `$should_pause` rather than failing.
 	 * @return bool True once the hub confirmed storage.
 	 */
-	public static function upload( $upload_url, $token, $file, array $manifest, &$error = null, ?callable $on_progress = null ) {
+	public static function upload( $upload_url, $token, $file, array $manifest, &$error = null, ?callable $on_progress = null, ?callable $should_pause = null, &$paused = false ) {
+		$paused  = false;
 		$api_key = Settings_Store::get( 'client.api_key' );
 		$bytes   = @filesize( $file ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
 		$size    = false !== $bytes ? (int) $bytes : 0;
@@ -70,7 +78,7 @@ class Uploader {
 		if ( $size > self::CHUNK_SIZE ) {
 			$status = self::chunk_status( $upload_url, $token, $api_key );
 			if ( 200 === $status['code'] && null !== $status['offset'] ) {
-				return self::upload_chunked( $upload_url, $token, $api_key, $file, $size, $status['offset'], $manifest, $error, $on_progress );
+				return self::upload_chunked( $upload_url, $token, $api_key, $file, $size, $status['offset'], $manifest, $error, $on_progress, $should_pause, $paused );
 			}
 			Backup_Log::add( 'Hub has no chunked-upload support (or the probe failed) - using the single-request upload.' );
 		}
@@ -140,6 +148,25 @@ class Uploader {
 	}
 
 	/**
+	 * Whether the hub has already stored the backup this token belongs to
+	 * (1.54.0): the token is consumed exactly on a successful store, so a 403
+	 * from the chunk probe of a run that had begun uploading means it landed.
+	 * Only meaningful for a run that started uploading — any other refusal
+	 * (cancelled, failed) consumes the token too.
+	 *
+	 * @param string $upload_url Absolute hub upload URL.
+	 * @param string $token      Upload token.
+	 * @return bool
+	 */
+	public static function already_stored( $upload_url, $token ) {
+		if ( '' === (string) $upload_url || '' === (string) $token ) {
+			return false;
+		}
+		$status = self::chunk_status( $upload_url, $token, Settings_Store::get( 'client.api_key' ) );
+		return 403 === $status['code'];
+	}
+
+	/**
 	 * Ask the hub's chunk endpoint where the upload stands.
 	 *
 	 * One call, three uses: the feature probe (an older hub 404s), the resume
@@ -196,10 +223,12 @@ class Uploader {
 	 * @param int           $offset      Starting offset (from the probe; 0 normally).
 	 * @param array         $manifest    Manifest data (sent with the completion).
 	 * @param string|null   $error       Out param: failure reason.
-	 * @param callable|null $on_progress Progress callback ($uploaded, $total, $speed_bps).
+	 * @param callable|null $on_progress  Progress callback ($uploaded, $total, $speed_bps).
+	 * @param callable|null $should_pause See upload().
+	 * @param bool          $paused       Out param: see upload().
 	 * @return bool
 	 */
-	private static function upload_chunked( $upload_url, $token, $api_key, $file, $size, $offset, array $manifest, &$error = null, ?callable $on_progress = null ) {
+	private static function upload_chunked( $upload_url, $token, $api_key, $file, $size, $offset, array $manifest, &$error = null, ?callable $on_progress = null, ?callable $should_pause = null, &$paused = false ) {
 		$chunk_url = preg_replace( '#/upload$#', '/chunk', $upload_url );
 		$in        = fopen( $file, 'rb' );
 		if ( ! $in ) {
@@ -250,6 +279,11 @@ class Uploader {
 					if ( null !== $on_progress ) {
 						$elapsed = max( microtime( true ) - $started, 0.001 );
 						$on_progress( $offset, $size, (int) ( $offset / $elapsed ) );
+					}
+					if ( $offset < $size && null !== $should_pause && $should_pause() ) {
+						Backup_Log::add( sprintf( 'Upload paused at %s; the next run continues from there.', size_format( $offset ) ) );
+						$paused = true;
+						return false;
 					}
 					continue;
 				}
@@ -390,7 +424,7 @@ class Uploader {
 	 * @param \CurlHandle|resource $ch  Curl handle from curl_init().
 	 * @param string               $url Request URL (used for proxy bypass rules).
 	 */
-	private static function apply_wp_http_environment( $ch, $url ) {
+	public static function apply_wp_http_environment( $ch, $url ) {
 		$proxy = new \WP_HTTP_Proxy();
 		if ( $proxy->is_enabled() && $proxy->send_through_proxy( $url ) ) {
 			curl_setopt( $ch, CURLOPT_PROXYTYPE, CURLPROXY_HTTP );
@@ -421,7 +455,7 @@ class Uploader {
 	 */
 	private static function excerpt( $body ) {
 		$body = trim( wp_strip_all_tags( (string) $body ) );
-		return strlen( $body ) > 300 ? substr( $body, 0, 300 ) . '…' : $body;
+		return strlen( $body ) > 300 ? substr( $body, 0, 300 ) . '...' : $body;
 	}
 
 	/**

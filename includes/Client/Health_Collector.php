@@ -27,8 +27,8 @@ class Health_Collector {
 		global $wpdb;
 
 		return array(
-			'generated_at' => time(),
-			'site'         => array(
+			'generated_at'     => time(),
+			'site'             => array(
 				'name'          => get_bloginfo( 'name' ),
 				'url'           => home_url(),
 				'wp_version'    => get_bloginfo( 'version' ),
@@ -56,22 +56,70 @@ class Health_Collector {
 			// none aborts every backup before it starts, and an agency should
 			// learn that from the setup they have not finished rather than from
 			// a run that failed at 3am.
-			'backup'       => $this->backup(),
-			'updates'      => $this->updates(),
+			'backup'           => $this->backup(),
+			'updates'          => $this->updates(),
 			// Whether an update that already changed this site's files never
 			// finished: a pending core schema upgrade, a leftover .maintenance
 			// lock, or a plugin waiting on its own migration. See
 			// Maintenance_State for why the hub cannot see the second one live.
-			'maintenance'  => Maintenance_State::collect(),
-			'auto_updates' => $this->auto_updates(),
-			'inventory'    => $this->inventory(),
-			'users'        => $this->users(),
-			'disk'         => $this->disk(),
+			'maintenance'      => Maintenance_State::collect(),
+			'auto_updates'     => $this->auto_updates(),
+			'inventory'        => $this->inventory(),
+			'users'            => $this->users(),
+			'disk'             => $this->disk(),
 			// How this site sends email, and whether it is arriving. Counted
 			// as it happens by Mail_Monitor, because a failed send leaves no
 			// trace anywhere in WordPress to go back and measure.
-			'mail'         => Mail_Monitor::snapshot(),
-			'site_health'  => $this->site_health(),
+			'mail'             => Mail_Monitor::snapshot(),
+			// Plugins this site switched off itself because they arrived
+			// recently and fataled every request (Support\Crash_Guard, 1.39.0).
+			// Absent on an older agent, which the hub reads as "cannot say".
+			'plugin_guard'     => array(
+				'events'         => \JGMaintenance\Support\Crash_Guard::events(),
+				// Plugins switched off and awaiting a verdict under the agency's
+				// hold policy (Support\Plugin_Hold). The hub reads the scan, then
+				// tells the site to release or quarantine over POST /plugin-hold.
+				'held'           => \JGMaintenance\Support\Plugin_Hold::held(),
+				'mode'           => \JGMaintenance\Support\Plugin_Hold::mode(),
+				// The pushed policy, and when an open lock closes again (Unix
+				// time; 0 = closed). 1.49.0; absent on an older agent, which
+				// the hub reads as "cannot say".
+				'policy'         => \JGMaintenance\Support\Plugin_Hold::policy(),
+				'unlocked_until' => method_exists( \JGMaintenance\Support\Plugin_Lock::class, 'window_until' )
+					? \JGMaintenance\Support\Plugin_Lock::window_until() : 0,
+			),
+			// Google Fonts served from the site itself (Support\Local_Fonts,
+			// 1.51.0, contract #20). Absent on an older agent, which the hub
+			// reads as "cannot do it" — never as "switched off".
+			'local_fonts'      => class_exists( \JGMaintenance\Support\Local_Fonts::class )
+				? \JGMaintenance\Support\Local_Fonts::report() : null,
+			// The must-use file a rollback needs on a site whose other plugins
+			// fatal on every request (Support\Safe_Boot, 1.56.0): `installed`
+			// = a file of ours is there, `current` = it is this build's.
+			// Absent on an older agent, which the hub reads as "cannot say".
+			'safe_boot'        => class_exists( \JGMaintenance\Support\Safe_Boot::class )
+				? \JGMaintenance\Support\Safe_Boot::health() : null,
+			// The maintenance page the hub switches (Support\Maintenance_Mode,
+			// 1.59.0, contract #23): `{on, since, until}`. Not `maintenance`
+			// above, which is about an unfinished update. Absent on an older
+			// agent, which the hub reads as "cannot do it" — never as "off".
+			'maintenance_mode' => class_exists( \JGMaintenance\Support\Maintenance_Mode::class )
+				? \JGMaintenance\Support\Maintenance_Mode::health() : null,
+			// The site activity log (Support\Activity_Log, 1.60.0, contract
+			// #24): `{enabled, last_id, epoch, failed_logins {last_hour,
+			// last_24h}}`. `last_id` lets the hub skip `POST /activity` when
+			// nothing is new. Failed sign-ins are only ever counted. Absent on
+			// an older agent, which the hub reads as "cannot say" — never as
+			// "switched off" (that is `enabled: false`).
+			'activity'         => ( class_exists( \JGMaintenance\Support\Activity_Log::class ) && method_exists( \JGMaintenance\Support\Activity_Log::class, 'health' ) )
+				? \JGMaintenance\Support\Activity_Log::health() : null,
+			// The form check (Support\Form_Check, 1.61.0, contract #25):
+			// `{available: true, site_switch}`, so the hub can gate before
+			// calling POST /forms. Absent on an older agent, which the hub
+			// reads as "cannot do it" — never as "switched off".
+			'forms'            => ( class_exists( \JGMaintenance\Support\Form_Check::class ) && method_exists( \JGMaintenance\Support\Form_Check::class, 'health' ) )
+				? \JGMaintenance\Support\Form_Check::health() : null,
+			'site_health'      => $this->site_health(),
 		);
 	}
 
@@ -145,7 +193,7 @@ class Health_Collector {
 	/**
 	 * Inventory of every user account, flagging ones that look planted by an
 	 * attacker (a local/localhost/test-domain email address is a classic
-	 * backdoor-admin tell). The hub compares this list poll-to-poll to notice a
+	 * planted-admin tell). The hub compares this list poll-to-poll to notice a
 	 * newly created user.
 	 *
 	 * @return array { count, users[] }
@@ -153,11 +201,20 @@ class Health_Collector {
 	private function users() {
 		// Full WP_User objects (default fields) so roles are available without a
 		// per-user query. Capped so a huge membership site can't bloat the payload.
+		//
+		// **Only accounts that can edit content** (1.34.0). Everything the hub
+		// does with this list — the new-administrator alert, the flagged-account
+		// badge, the sign-in account picker — is about privileged accounts, and
+		// sending every subscriber and shop customer shipped a membership
+		// site's or a store's whole customer list, login and email, to a third
+		// party every hour. `capability__in` needs WordPress 5.9; an older core
+		// ignores it and sends everybody, as before.
 		$users = get_users(
 			array(
-				'number'  => 500,
-				'orderby' => 'ID',
-				'order'   => 'ASC',
+				'number'         => 500,
+				'orderby'        => 'ID',
+				'order'          => 'ASC',
+				'capability__in' => array( 'edit_posts' ),
 			)
 		);
 
@@ -176,6 +233,9 @@ class Health_Collector {
 
 		return array(
 			'count' => count( $list ),
+			// What the list covers, so a reader never takes it for the site's
+			// whole membership.
+			'scope' => 'can_edit',
 			'users' => $list,
 		);
 	}

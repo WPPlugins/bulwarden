@@ -314,8 +314,14 @@ class Url_Rewriter {
 					foreach ( $pk as $key ) {
 						$where_pk[ $key ] = $row[ $key ];
 					}
-					$wpdb->update( $table, $updates, $where_pk ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
-					$state['cells'] += count( $updates );
+					// `false` is a refused write (a column too narrow for the new
+					// address, a strict-mode error); those cells still hold the
+					// old domain and are counted as such, not as rewritten.
+					if ( false === $wpdb->update( $table, $updates, $where_pk ) ) { // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+						$state['cells_failed'] += count( $updates );
+					} else {
+						$state['cells'] += count( $updates );
+					}
 				}
 			}
 
@@ -521,7 +527,12 @@ class Url_Rewriter {
 			if ( $property->isStatic() ) {
 				continue;
 			}
-			$property->setAccessible( true );
+			// Needed only below PHP 8.1, where it is the only way to read a
+			// private property; from 8.5 it is deprecated, and a restore
+			// would log one notice per property of every object it rewrites.
+			if ( PHP_VERSION_ID < 80100 ) {
+				$property->setAccessible( true );
+			}
 			if ( method_exists( $property, 'isInitialized' ) && ! $property->isInitialized( $clone ) ) {
 				continue;
 			}

@@ -34,17 +34,24 @@ class Settings_Store {
 	public static function defaults() {
 		return array(
 			'client'  => array(
-				'api_key'           => '',          // Public identifier.
-				'secret'            => '',          // Shared HMAC secret (lives only here and in the hub).
-				'connected'         => false,
+				'api_key'              => '',          // Public identifier.
+				'secret'               => '',          // Shared HMAC secret (lives only here and in the hub).
+				'connected'            => false,
 				// Hub base URL, learned from the branding the hub pushes on connect.
 				// Used only to start a site-initiated backup; empty until paired.
-				'hub_url'           => '',
+				'hub_url'              => '',
 				// Whether the hub may mint a one-click administrator sign-in link
 				// (Client\Hub_Login). On by default: a paired hub already updates
 				// and restores this site, and absence must not kill the feature
 				// for every site paired before the switch existed.
-				'hub_login_enabled' => true,
+				'hub_login_enabled'    => true,
+				// Whether the site activity log records and serves events
+				// (Support\Activity_Log, 1.60.0). On by default; absent = on.
+				'activity_log_enabled' => true,
+				// Whether the hub may send a delivery check email and run test
+				// submissions of forms (Support\Form_Check, 1.61.0). On by
+				// default; absent = on.
+				'form_tests_enabled'   => true,
 			),
 			'backup'  => array(
 				// Passphrase used to encrypt backups. Lives ONLY here (the hub
@@ -159,12 +166,36 @@ class Settings_Store {
 	/**
 	 * Persist a full settings array (already validated by the caller).
 	 *
+	 * **Merges over the row as it is in the database now, never over this
+	 * request's copy of it.** A backup reads the settings when it starts and
+	 * saves its outcome when it finishes, which can be hours later; merging
+	 * over the copy read at the start wrote *that* copy back, so credentials
+	 * regenerated, a passphrase set or a hub address pushed while it ran were
+	 * silently reverted — the old key working again, the new connect string
+	 * dead. So the in-request cache is dropped first, and so is WordPress' own
+	 * `alloptions` cache: this row is autoloaded, and `get_option()` would
+	 * otherwise answer from the copy WordPress loaded when the request began,
+	 * which is the same stale row one layer down (and, with a persistent
+	 * object cache, possibly another server's).
+	 *
 	 * @param array $settings Settings to merge over current.
 	 */
 	public static function save( array $settings ) {
+		self::$cache = null;
+		self::forget_wp_cache();
 		$merged = self::merge( self::all(), $settings );
 		update_option( self::OPTION, $merged );
 		self::$cache = $merged;
+	}
+
+	/**
+	 * Make the next `get_option()` of this row go to the database.
+	 */
+	private static function forget_wp_cache() {
+		if ( function_exists( 'wp_cache_delete' ) ) {
+			wp_cache_delete( 'alloptions', 'options' );
+			wp_cache_delete( self::OPTION, 'options' );
+		}
 	}
 
 	/**

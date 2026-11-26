@@ -1,0 +1,884 @@
+== Bulwarden changelog: 1.61.0 and earlier ==
+
+Releases from 1.62.0 onward are listed in readme.txt. wordpress.org shows at most 5,000 characters of a plugin's changelog, so older entries live here.
+
+= 1.61.0 =
+* New: your provider can check that your contact forms still reach you. Their dashboard can now see which forms the site has (Contact Form 7, Gravity Forms, WPForms, Fluent Forms, Ninja Forms, and WooCommerce's checkout), when each was last used and how many entries arrived recently, and whether your mail plugin looks fully set up — the most common reason a form stops working is an email password that expired while the form kept saying "thank you". Nothing anybody wrote into a form is read.
+* New: your provider can have the site send a short check email to their own address, to confirm that mail from the site arrives at all.
+* New: for forms your provider switches on (Contact Form 7, Gravity Forms and Fluent Forms), they can submit a test entry named "Bulwarden form check". It goes through the form exactly as a visitor's would; every email the form sends during the test goes to your provider's check address instead of the usual recipients, and the test entry is deleted straight afterwards. Forms that take payments, forms with a CAPTCHA and forms that have never been used are never tested. You can switch both checks off on the Bulwarden screen, and every check is recorded in the activity log (needs an up-to-date dashboard).
+
+= 1.60.0 =
+* New: a log of what happens on the site for your provider's dashboard: sign-ins, accounts created or deleted, role, password and email address changes, plugins and themes installed, activated, updated or deleted, WordPress updates, posts and pages published, trashed, restored or deleted, changes to a few key settings (site title, addresses, admin email, registration, default role, permalinks, search engine visibility) and saves in WordPress' file editor. Each entry names the account and a shortened IP address. Passwords are never recorded, failed sign-ins are only counted, and entries are kept on the site for 90 days. The log is not part of backups and is kept when a backup is restored. You can switch recording off on the Bulwarden screen; your provider then sees that it is off (needs an up-to-date dashboard).
+
+= 1.59.0 =
+* New: your provider can put the site into maintenance mode from their dashboard while they work on it. Visitors see a short "we will be back soon" page with your provider's logo, an optional message and, if one was set, the time the site is expected back; search engines are told the break is temporary. Anyone signed in who can edit posts keeps seeing the site as usual, with a reminder in the toolbar, and administrators can switch the mode off there themselves. The admin area, the sign-in page and the connection to your provider keep working. If an end time was set, the site switches back on its own at that time. Every change is recorded in the activity log (needs an up-to-date dashboard).
+
+= 1.58.0 =
+* New: your provider can tidy up the site's database from their dashboard: old post revisions (the newest few of each post are always kept), abandoned drafts, posts and comments in the trash, spam comments, expired temporary data, saved embed previews and leftover entries that belong to posts, comments or tags that no longer exist. Your provider first sees how much there is of each and then chooses what to remove; nothing is removed that was not chosen. Media files are never touched, and every clean-up is recorded in the activity log (needs an up-to-date dashboard).
+
+= 1.57.0 =
+* New: the plugin is now available in Spanish. Everything it shows in the WordPress admin, including the settings page, the support card, status messages and scan findings, appears in Spanish when the site's language is set to Spanish (Spain, Mexico, Argentina, Colombia, Chile, Peru or Venezuela). Nothing needs to be configured.
+
+= 1.56.0 =
+* Improved: when an update breaks a site so badly that every page fails, including the requests the dashboard uses, an automatic rollback can now still put the site back. The plugin adds one small must-use plugin (bulwarden-safe-boot.php) that, only for the dashboard's signed restore requests and the restore's own scheduled steps, loads no other plugin. Every other request on the site is unchanged, and the file is removed when the plugin is deactivated (needs an up-to-date dashboard).
+
+= 1.55.2 =
+* Fixed: when two plugins that WordPress.org does not publish arrived on a site a few seconds apart, the second malware scan they started could fail to run, and your provider's dashboard kept showing it as running for hours. Both scans now run to the end.
+
+= 1.55.1 =
+* Fixed: on WordPress 7.1, the scan reported two files of the default Twenty Twenty-Five theme (style.css and style.min.css) as modified on every site, which flagged the site and sent an alert although nothing had been changed. WordPress ships its own copy of that theme, which differs slightly from the theme's own download on WordPress.org. A theme or plugin file that matches the copy WordPress itself installed now counts as untouched. A file that matches neither copy is still reported.
+
+= 1.55.0 =
+* Improved: the plugin no longer contains any of the patterns it used to check server settings files (.htaccess, php.ini, .user.ini) with. Your provider's dashboard now runs those checks itself on the copies of these files the site already sends, so some hosts' own malware scanners no longer mistake the plugin's files for something harmful. The checks and their results stay the same (needs an up-to-date dashboard).
+
+= 1.54.0 =
+* Improved: restores now also run in short steps on hosts that stop PHP after a minute or so. Downloading the backup from the dashboard and decrypting it continue from where they were if the server stops a step, and a download that breaks off keeps what already arrived and carries on (needs an up-to-date dashboard; with an older one the download still runs in one go, as before).
+* Fixed: a backup whose step was stopped by the server just as it finished packing or encrypting could fail on the next step with "Cannot open backup archive for encryption". The site now records the next step before it removes the files it no longer needs.
+* Fixed: a long upload to the dashboard during which the server stopped a step or two could be reported as stuck and failed, and an upload the dashboard had already stored could be reported as failed if the server stopped the site before it heard the answer.
+
+= 1.53.0 =
+* Improved: backups are now built in short steps that each run for about 25 seconds, one after another, instead of in one long run. Hosts that stop PHP after a minute or so (common on shared hosting) no longer stop every backup of a larger site at the same point. If the server stops a step anyway, the backup carries on from where it was. If it keeps stopping at the same place, the backup fails with a reason that names the step and the file, rather than going quiet.
+
+= 1.52.1 =
+* Fixed: when PHP stops a backup partway through (for example because the server's memory or time limit for PHP was reached), the backup is now reported as failed straight away, with PHP's reason, and its temporary files are removed at once. Until now the dashboard only learned hours later that the site was no longer working on it.
+
+= 1.52.0 =
+* New: when a backup, restore or update keeps failing, your provider can ask the site for a debug package with one click from their dashboard and pass it to Bulwarden support. It contains the WordPress, PHP and database versions and limits, the installed plugins and themes, the PHP configuration, the state and logs of the last backup, restore and scan, the end of the site's error logs, the activity log, and whether the site can reach itself and the dashboard. The connection key, the backup password and the database login are never included, and passwords, tokens and email addresses are removed from the log lines before they leave the site. Every package is recorded in the activity log.
+
+= 1.51.1 =
+* Fixed: Google Fonts loaded by a link whose attributes are written without quotes, as page minifiers and some caching plugins output them, are now also served from the site.
+
+= 1.51.0 =
+* New: your provider can make the site load its Google Fonts from the site itself instead of from Google, with one click from their dashboard. The site downloads each font once, stores it in its uploads folder and swaps the addresses as pages are served, so visitors' browsers no longer contact Google to show text. No theme or plugin file is changed, page caches are emptied so the change shows straight away, and fonts found later on other pages are downloaded in the background. Switching it off again removes the downloaded fonts. Both are recorded in the activity log.
+
+= 1.50.0 =
+* New: your provider can download a copy of an installed plugin or must-use plugin from their dashboard, for example to keep a premium plugin's exact version or to look at a must-use file more closely. The copy is packed into a protected folder, handed over in pieces, and deleted as soon as it has been read. Every download is recorded in the activity log.
+
+= 1.49.0 =
+* New: when the site's plugin policy is set to Lock, your provider can open it for a few minutes to install a plugin themselves. The lock closes again on its own when the time is up, even if your provider's dashboard never calls back, and a plugin installed in that window is not held for review afterwards.
+* New: your provider can switch on four security settings from their dashboard with one click, and switch each off again: turning off XML-RPC, hiding the public list of usernames from signed-out visitors, turning off the theme and plugin file editor, and closing open registration. Each change is recorded in the activity log.
+
+= 1.48.0 =
+* New: your provider can now read the site's PHP configuration (what phpinfo() shows) from their dashboard, without uploading a file to the server. The server's environment variables and the details of the request are never sent, and settings that look like passwords are withheld.
+
+= 1.47.0 =
+* New: your provider can now also activate a plugin on the site from their dashboard, just like the Activate link on the Plugins screen. It is refused while the site's plugin policy is set to Lock, while the plugin is held for review, and when a plugin it needs is missing or the site's WordPress or PHP is too old for it.
+
+= 1.46.0 =
+* New: your provider can now deactivate or delete a plugin on the site straight from their dashboard. It works exactly like the buttons on the Plugins screen: a deleted plugin is deactivated first and WordPress runs its uninstall routine. Bulwarden itself, a plugin another active plugin needs, and deleting on a multisite network are always refused, and a plugin that switches itself back on while being deactivated is reported rather than deleted.
+
+= 1.45.0 =
+* New: your provider can now remove a harmful entry the malware scan found in the site's database (a setting, a post, a hidden administrator account or a scheduled task) straight from their dashboard. The site only removes an entry its own last scan reported, and only while the entry still contains what was found, so anything fixed by hand in the meantime is left alone. Posts go to the trash, a removed account's content is handed to another administrator, and WordPress' own settings and the last administrator are never removed.
+* Changed: PHP code found in a .cache file is now reported as critical when the server is set up to run that file, and as a warning otherwise. Known attack code in such a file is still reported as critical by the malware signatures.
+* Improved: the plugin's own files no longer contain wording that hosting providers' malware scanners can mistake for malicious code.
+
+= 1.44.1 =
+* Fixed: the leftover-file check no longer offers to delete the small protective index.php or .htaccess file in the WordPress update folder. Those files keep the folder from being listed in a browser and were never left behind by an update.
+
+= 1.44.0 =
+* Improved: on sites hosted with GoDaddy Managed WordPress, the WordPress files GoDaddy adjusts for its own platform are now reported as the host's changes, for information, instead of as modified WordPress files. Each file is compared against the official release first, and is only reported this way when GoDaddy's own additions are the sole difference; any other change is still reported as before.
+* Fixed: signing in from your provider's dashboard now also works on sites behind a page cache such as Cloudflare's, which could keep the sign-in link's answer and land you on the login screen instead.
+
+= 1.43.1 =
+* Fixed: the malware signatures your provider sends are now stored on the site in an encoded form, so a hosting provider's malware scanner reading the database, or a database backup made by another plugin or by the host, no longer mistakes them for malware. Signatures already stored are converted the first time the updated plugin loads.
+
+= 1.43.0 =
+* Maintenance: every release is now checked with VirusTotal before it is published; no change to how the plugin behaves.
+
+= 1.42.0 =
+* Fixed: some hosting providers' malware scanners flagged the plugin's own scanner files as malware and suspended the site. The plugin no longer contains any malware signatures: your maintenance provider sends them to the site, which stores them in its database rather than in a file.
+* Changed: the "Scan signatures" tile on the plugin screen now says when the site has not yet received the signatures from your provider. Until then a malware scan still checks the site's files against the official WordPress versions, but cannot look for known attack code, and your provider is told so rather than shown a clean result.
+
+= 1.41.1 =
+* Maintenance: release of 1.41.0's improvements with an internal code-style fix; no change to how the plugin behaves.
+
+= 1.41.0 =
+* Improved: the malware scan now finds the files of a web-shell kit seen on hacked WordPress sites in October 2026, which hides its commands by writing them as numbers, plants file uploaders, installs a hidden must-use plugin and replaces pages with gambling spam. Several of its files were missed before.
+* New: the scan now reports PHP code in the plugins or themes folder that belongs to no plugin or theme — for example in a hidden folder — because WordPress never runs such a file and it can only be reached directly by its address.
+* Improved: the scan now also reads files named like `file.php.tmp` or `file.php.bak`, which many servers still run as PHP, and looks for the kit's background process files in the server's temporary folders.
+
+= 1.40.2 =
+* Maintenance: internal code-style fixes only, no change to how the plugin behaves.
+
+= 1.40.1 =
+* Improved: the plugin lock now also covers must-use plugins. When a site is locked, a must-use plugin dropped in after the lock is moved out of the mu-plugins folder instead of being allowed to run.
+
+= 1.40.0 =
+* New: your maintenance provider can set a site to "lock" plugins — no new plugins can be installed or activated at all. Existing plugins keep working and still receive updates, and you can still deactivate a plugin; only adding or switching on a new one is blocked. This is off unless your provider turns it on.
+
+= 1.39.0 =
+* New: if a plugin that is not from the WordPress.org directory appears on your site and then crashes every page, Bulwarden now switches it off by itself and brings the site back, instead of leaving it down until someone notices. It only does this to a plugin that arrived in the last few days; the files are left in place so they can be examined.
+* New: your maintenance provider can set your sites to hold a new plugin that is not from the WordPress.org directory — switching it off the moment it appears and turning it back on only once a scan is clean, or only once the provider approves it. This is off unless your provider turns it on. A plugin you install yourself is held for a moment, not blocked.
+* Improved: the malware scan now recognises a plugin that creates a hidden account and gives it administrator powers while calling it an "editor".
+
+= 1.38.1 =
+* Improved: the malware scan now recognises a fake plugin that creates a hidden account with full administrator rights while calling it an "editor", so it does not look like a new administrator. This is what the fake "maintenance toolkit" plugins installed on several sites in October 2026 do. Such a plugin is now reported as malware.
+
+= 1.38.0 =
+* New: the malware scan now finds PHP code hidden in ".cache" files, and in any file that an .htaccess tells the server to run as PHP whatever its name. This is how the malware in the compromised Rank Math SEO PRO 3.0.123 update stays on a site, and until now the scan never opened those files. Such a file is reported as a warning, or as critical when the server is set up to run it or the code looks like an attack. Cache files that only store data are not reported.
+* New: the server-configuration check now reads .htaccess rules that span several lines, and says which kinds of file a rule makes the server run as PHP. A rule that makes data, cache or image files run as PHP is reported as critical.
+* New: the malware scan reports a folder in your site's main directory that has the same name as one of your published pages (for example "about-us") and contains an index file. The web server shows that folder instead of your real page, which is how some spam kits take over a page without touching WordPress. It is a warning, or critical when the folder shows search engines something different from visitors.
+
+= 1.37.5 =
+* Improved: if you installed Bulwarden yourself from the plugin directory, the "not connected yet" banner, the setup steps on the Bulwarden screen and the dashboard card now offer a "Start a free trial" button. It opens the Bulwarden hub in a new tab, where you can start a trial and then connect this site with its connect string. Nothing is sent from your site when you click it. If a provider asked you to install the plugin, connect the site to them as before; the button disappears once the site is connected.
+
+= 1.37.4 =
+* Fixed: on sites behind a page cache with few visitors, a malware scan could take a day or more to finish, because each step of the scan waited for somebody to visit the site before the next one started. The scan now starts its next step itself, so it finishes in minutes. Restores already worked this way and now share the same mechanism.
+* Improved: malware scans are much faster on sites with large media libraries. Images, videos, PDFs and other media files in the uploads folder are still checked for hidden PHP code, but the full set of malware signatures is only run on them when they actually contain PHP. On a test site with 9,000 images a scan went from five minutes to under two.
+
+= 1.37.3 =
+* Fixed: on sites where another plugin or a code snippet restricts the WordPress REST API to logged-in users (for example the "Disable REST API" option in Admin and Site Enhancements), every request from the maintenance hub was refused before Bulwarden could check it, so the site could not be paired, monitored or backed up. Requests signed by the hub are now let through that restriction, for Bulwarden's own routes only; the rest of the REST API stays restricted, and nobody is logged in.
+
+= 1.37.2 =
+* Fixed: the malware scan was meant to look for PHP files in the cache folder (wp-content/cache) since 1.35.0, but on every site using the default backup settings it never did, because that folder is left out of backups by default. Leaving the cache out of backups no longer keeps the scan out of it. Only PHP files there are checked, so the scan does not slow down on a large page cache. If you want part of the cache left alone, exclude that subfolder instead.
+
+= 1.37.1 =
+* Fixed: on sites with large media folders the malware scan could keep re-reading the same folder and never finish. A folder that needs more than one pass now continues where the previous pass stopped, so every file is read once.
+* Fixed: if the web host stopped the scan's background process abruptly, the scan was left half-finished with nothing to resume it. The scan now arranges its next step before it starts working, so it picks up again by itself within ten minutes.
+
+= 1.37.0 =
+* New: your maintenance provider can ask the plugin what it is doing right now — whether a backup, malware scan or restore is running, how far it has got, and whether the scheduled tasks it waits for are running on time. Nothing is started or changed by asking, and no passwords, keys or file contents are included in the answer.
+
+= 1.36.1 =
+* Fixed: signing in with one click from your maintenance provider could end on the message "This sign-in link is not valid any more" even though the sign-in had worked — on sites where you were already signed in, and on sites using a custom login address. The link is still used exactly once; a browser that already holds an administrator session is now taken straight to the dashboard instead of being shown the error.
+
+= 1.36.0 =
+* New: your maintenance provider can check more than the homepage after an automatic update. The plugin lists the site's pages — shop pages such as the checkout and the cart are marked — so the provider can pick the ones that matter, and each is compared before and after the update.
+* New: for pages that only show their real content to a signed-in visitor, such as a customer account, the provider can ask the site to create a read-only account called bulwarden-check. It can do nothing but read, cannot sign in with a password, and is only ever signed in for a few minutes by the automatic check. If its role is ever given more rights, the site stops signing in as it. Deleting the account switches this off.
+* Every creation of that account and every check sign-in is recorded in the activity log.
+
+= 1.35.0 =
+* New: the malware scan now checks the `wp-content/cache` folder for PHP files with code in them. Attackers who exploit a caching plugin write their web shells there, and the scan used to skip the folder entirely. Only PHP files are read, so a large page cache costs little; generated pages, stylesheets and images are never opened. Every PHP file found there is also checked against the full signature table.
+* Compiled Blade views (Sage/Acorn), compiled Twig templates (Timber) and generated data files are recognised and not reported.
+* A very large cache is reported as not fully checked, rather than treated as clean.
+
+= 1.34.1 =
+* Maintenance release: code-style fixes only, with no change in behaviour.
+  It carries everything listed under 1.34.0.
+
+= 1.34.0 =
+* Security: **a long backup can no longer undo settings changed while it
+  ran.** Regenerating the connection credentials, setting a backup
+  passphrase or a change of hub address during a backup used to be reverted
+  when the backup finished.
+* Security: signed requests from your agency's hub now refuse anything added
+  to the address that the signature does not cover, and each request stays
+  single-use for its whole validity window.
+* Security: **the site keeps more secrets out of what it sends your agency.**
+  Scan excerpts from configuration copies, database dumps, exports and logs
+  are redacted; password files and connection strings in server
+  configuration are no longer sent; files that look like keys, dumps or
+  backups are never handed out for a comparison; and a failed restore's
+  error messages no longer quote the data that failed.
+* Fix: **restores now finish correctly on Windows hosting** and other servers
+  that store table names in lower case. Tables with capital letters in
+  their name (Wordfence's, for example) kept their old contents before.
+* Fix: the site shows its maintenance notice while a restore writes files
+  back, not only while it writes the database.
+* Fix: a malware scan that takes longer than an hour is no longer restarted
+  from the beginning every hour, and a new scan no longer runs alongside the
+  one it replaced.
+* Fix: the leftover-file check no longer offers a running restore's working
+  folder for deletion.
+* Hardening: a restore's working files now have unpredictable names, and the
+  copy of this site's connection details it keeps is removed as soon as it
+  has been used.
+* Fix: a restore that runs out of disk space now stops and says so, instead
+  of reporting half-written files as restored.
+* Fix: a restore that fails part-way no longer leaves a second copy of the
+  database behind in temporary tables, and backups never include them or a
+  restore's working folder.
+* Fix: a malware scan that runs out of memory on the site, or cannot save its
+  progress, is now reported as failed instead of never finishing.
+* Fix: restores protect this plugin's own folder and working folders on sites
+  with a customised folder layout, and a relative `auto_prepend_file` that
+  works is no longer switched off after a restore.
+* Security: the site only sends backups and scan results to, and fetches
+  restores from, the hub it is paired with; a restore rejects a backup file
+  with impossible sizes before reading it; signed requests and one-click
+  sign-in links can no longer be used twice by two requests arriving at the
+  same moment; the health report no longer lists subscribers and shop
+  customers; and deleting the plugin now also removes its working folders.
+* Multisite: network activation is not supported — activate the plugin on
+  each site you want managed.
+
+= 1.33.1 =
+* Security: **malware scan excerpts sent to your agency no longer include
+  passwords in a few more cases** the earlier protection missed: settings
+  stored as plain text, passwords written in capital letters, passwords
+  containing an escaped quote, and logins inside web addresses. Posts
+  behind a password, and form entries some plugins store as posts, are now
+  treated as private.
+* Fix: an interrupted plugin update can no longer make a folder-specific
+  scan rule run on every file.
+
+= 1.33.0 =
+* New: **the malware scan now reports program code added to a plugin's or the
+  active theme's folder.** For every plugin published on WordPress.org, and for
+  the active theme, the scan already checks that each file the release contains
+  is unchanged; it now also reports a PHP file in that folder that the release
+  does not contain at all, which is where an attacker hides a backdoor next to
+  genuine files. Empty guard files and protected data files are not reported.
+
+= 1.32.0 =
+* New: **the malware scan now reports PHP files with code in the uploads
+  folder.** Attacks through vulnerable file-upload features in plugins almost
+  always leave a small PHP file there, and it stays behind after the plugin
+  is updated. Harmless files that plugins put there on purpose, such as empty
+  "Silence is golden" files, protected data files and known plugin files like
+  Borlabs Cookie's, are not reported.
+
+= 1.31.1 =
+* Security: a password in `wp-config.php` or in a site setting is now always
+  left out of scan findings, however short it is. Before, a password shorter
+  than six characters could appear in a finding.
+* Fix: if an update of this plugin was interrupted halfway, leaving old and
+  new files side by side, a malware scan could stop with an error. It now
+  finishes with the plugin's own detection rules until the update completes.
+
+= 1.31.0 =
+* New: **the malware scan now also checks the database.** Many attacks never
+  leave a file behind: they put a script into a post, hide code in a site
+  setting, create an extra administrator or schedule a task that brings the
+  attack back. The scan now looks at posts, settings, user accounts and
+  scheduled tasks, and reports an administrator account that exists but is
+  hidden from the Users screen.
+* New: **your provider can now respond to a new attack within hours instead
+  of waiting for a plugin update.** Besides the code patterns it already
+  sends, it can now send the file names an attack drops, extra types of
+  program file to report, patterns for the database checks above, and rules
+  that apply only to certain folders or file types.
+* New: a scan now always uses your provider's latest detection rules. Before,
+  a site could run for up to six hours on the previous set.
+* Security: findings from `wp-config.php` and from the database never include
+  passwords, keys or other secrets. The finding still shows what matched,
+  with the secret replaced by its length.
+
+= 1.30.1 =
+* Fix: one malware signature, the one that looks for `preg_replace()` with the
+  long-removed `/e` modifier, could take far longer than it should on files
+  containing long regular expressions, and on some files gave up without an
+  answer. It now checks those files quickly and reliably, and still finds
+  what it is meant to find.
+
+= 1.30.0 =
+* New: **the malware scan now recognises files that known attacks leave
+  behind by their name.** Some exploits drop a marker or a web shell under a
+  fixed name, and the name is often the only thing about the file that never
+  changes. The first entries cover the WordPress file-inclusion attack
+  (CVE-2026-87902) seen in September 2026.
+* New: **the scan now also looks in the server's temporary folders** (`/tmp`,
+  `/var/tmp`, `/dev/shm`), where that attack parks its payload before using
+  it. Only files your own site created are looked at, so on shared hosting
+  other customers' files are never read or reported. A PHP file there that
+  matches no known signature is reported as information only, because some
+  template engines legitimately keep compiled files there.
+
+= 1.29.3 =
+* Fix: **a restore that could not write some files still reported a clean
+  finish.** A folder the web server had lost write access to meant dozens or
+  hundreds of files quietly not restored, under a green "Finished" badge. The
+  files it deliberately leaves alone — your `wp-config.php`, the maintenance
+  plugin itself, WordPress' drop-ins — still count as a clean restore, as they
+  should; the ones it tried and failed to write now say so.
+* Fix: **"remove files the backup does not contain" now says which folder it
+  could not clean out.** It deliberately never empties a folder your backup has
+  nothing for — otherwise a backup taken without your plugins folder would
+  delete every plugin on the site — but it only mentioned that in the run log.
+  Since this is the option you would use to clear out a hack, and must-use
+  plugins are where one usually hides, the restore now names the folder it
+  skipped where you will see it.
+* Fix: **a file that is a shortcut (symlink) is now listed when a backup skips
+  it.** Backups never follow shortcuts, which is correct, and skipped folders
+  were already listed; skipped *files* were not — so a site whose uploads or
+  configuration files are linked in from elsewhere had them missing from the
+  backup with nothing saying so.
+* Fix: a backup that failed to download during a restore reported the raw
+  network error. It now says the backup could not be fetched and that nothing
+  on the site was changed, with the technical detail after it.
+
+= 1.29.2 =
+* Fix: **a backup corrupted every percent sign in your site's content and
+  settings, and a restore put the corruption back.** Each `%` was written into
+  the backup as a 66-character marker, so prices like "50% off", CSS widths and
+  percent-encoded links came back mangled — and any stored setting that
+  contained one (widget configuration, theme options, many plugins' settings)
+  became unreadable and was silently lost, on a restore that reported success.
+  Backups taken from this release on are correct; ones taken before it still
+  carry the fault.
+* Fix: **a restore could stop part-way through the database and leave the site
+  half-restored.** A table whose full name was 52 to 55 characters long could
+  not be swapped into place, which ended the restore with some tables replaced
+  and the rest not. It mostly affected sites with a custom table prefix and
+  WooCommerce installed. Such a table is now restored directly and named in the
+  report, as three other cases already were.
+* Fix: asking a site to restore while it was already busy with a backup or
+  restore raised a PHP fatal error instead of politely declining, so the site
+  logged a critical error and your maintenance provider was told the site had
+  broken rather than that it was busy.
+
+= 1.29.1 =
+* Maintenance: coding-standard clean-up in the one-click sign-in code and
+  the settings defaults. No behaviour changes.
+
+= 1.29.0 =
+* New: **one-click sign-in from your maintenance provider.** Your provider can
+  open this site's admin as an administrator without a password, over the same
+  signed connection it already uses to update and back up the site. Each
+  sign-in uses a link that works exactly once, for one minute, for one named
+  administrator, and is written to the activity log with the account it used.
+  A switch on the Bulwarden screen, beside the credentials, turns it off — and
+  turning it off closes the route, not only the button.
+
+= 1.28.2 =
+* Fix: **the progress of a file restore is now reported correctly when it
+  finishes.** The step that writes a backup's files back ended by reporting
+  that it had written none of them &mdash; a completed restore showed
+  "0 of 93,680 files, 0%" beside a count of the files it had just written.
+  The two figures were also counted differently: the total included the
+  backup's database dump and its description alongside the files, so it could
+  never be reached however many files were restored. It now counts the
+  backup's files, and every one of them is reported either as written or as
+  deliberately left alone &mdash; this site's own wp-config.php, Bulwarden
+  itself, and WordPress' drop-ins are never overwritten, and your hub now says
+  so instead of leaving the difference unexplained.
+
+= 1.28.1 =
+* Fix: **a restore no longer spends most of its time waiting to be asked to
+  carry on.** A restore runs in rounds, and at the end of each one the plugin
+  asked WordPress' scheduler to come straight back for the next — except that
+  the request was made from inside the scheduler, which refuses it. So the work
+  only continued when a visitor happened to arrive, or after a three-minute
+  safety timer, and on a quiet site — which is most sites being restored — a
+  restore took hours of waiting for minutes of work. On sites where WordPress'
+  own scheduler is switched off in favour of a real cron job, which is the
+  usual advice for a site that matters, nothing continued the restore at all
+  between those cron runs. Each round now asks for the next one directly.
+
+= 1.28.0 =
+* New: **a banner on a site that has the plugin but is not connected to
+  anyone.** Until a site is paired with a maintenance hub the plugin does
+  nothing at all — no backups, no scans, nothing watched — and from the
+  dashboard that is indistinguishable from a plugin quietly working. Anyone who
+  can install plugins now sees a notice saying so, with the way to connect the
+  site one click away, and it can be put off for a month at a time. The support
+  widget on the dashboard no longer says Bulwarden maintains a site that nobody
+  has agreed to maintain.
+* New: **a way to ask Bulwarden for help when there is no maintenance provider
+  at all.** The Request help button on the dashboard writes to whoever looks
+  after the site, which is no use to somebody who installed this and has nobody.
+  The plugin's own settings screen now carries a short form that reaches
+  Bulwarden directly, and says exactly what it sends: the site's address, its
+  WordPress and PHP versions and the reply address typed into it. Nothing else,
+  and no keys.
+* New: **the hub is told whether a backup encryption passphrase has been set** —
+  the fact that there is one, never the passphrase itself, which stays on this
+  site and is never sent anywhere. Without one every backup stops before it
+  starts, and an agency previously found that out from a failed run at three in
+  the morning rather than from the setup nobody finished.
+* New: **five more malware detections**, from a study of 400,000 production
+  webservers (Kasturi et al., *Mistrust Plugins You Must*): code that redefines
+  a built-in PHP function instead of loading the real one, a function name
+  assembled from fragments and then called, a file written to disk, made
+  executable and run, code that deletes the file it ran from, and the branding
+  "nulled" plugin marketplaces stamp into the paid plugins they give away with
+  something added.
+
+= 1.27.3 =
+* Fixed: **a restore of a large backup no longer leaves the site stuck showing
+  "Briefly unavailable for scheduled maintenance".** Downloading and decrypting
+  a backup take as long as they take, and a round of work that had spent its
+  whole time doing that went on to start restoring the database anyway — which
+  begins by switching the site into maintenance mode. It then managed a single
+  instruction before stopping for the round, so the maintenance mode bought
+  nothing; and because WordPress checks for maintenance mode before it loads
+  any plugin, a round that did not live long enough to switch it back off took
+  the site's own timer down with it — the timer being the only thing that could
+  start the next round. The site sat unavailable, and the restore sat still,
+  until WordPress itself gave up on the maintenance flag ten minutes later. A
+  round that is out of time now stops cleanly between phases, and maintenance
+  mode is switched off the moment the database work pauses rather than at the
+  very end of the round.
+
+= 1.27.2 =
+* Fixed: **restoring a backup onto a different site now rewrites its addresses
+  to *this* site's.** With "rewrite addresses" ticked, the restore replaced the
+  backup's web address with the address it read from the site — but it read it
+  after the backup's database was already in place, so it was reading the
+  backup's own address back. A backup moved to a new domain either had nothing
+  rewritten at all, leaving the restored site pointing at the domain it was
+  copied from, or had every address in the database rewritten from `http://` to
+  `https://` on that old domain. The restore reported success in both cases.
+  This site's addresses are now recorded before the restore starts and used as
+  the target; if they could not be recorded, the addresses are left alone and
+  the restore says so instead of guessing.
+* Fixed: a backup now records the site's own stored web address rather than the
+  address of the internal request that happened to start it, so the restore
+  searches for the address that is really in the backup.
+
+= 1.27.1 =
+* Fixed: **a long restore of a backup that predates this plugin now finishes.**
+  Restoring the database replaces the list of active plugins with the backup's,
+  and a backup taken before this plugin was installed does not list it. On a
+  site big enough to need several rounds of work, the round after the swap
+  loaded WordPress without the plugin, so nothing was left to carry on and the
+  restore sat half-done until the hub gave up. The plugin now puts itself back
+  the moment the table is swapped in, in the same round.
+* Changed: **a restore never writes WordPress' drop-in files**
+  (`object-cache.php`, `db.php`, `advanced-cache.php` and the rest of that
+  family in `wp-content`). They are loaded before any plugin and are tied to
+  the server they were written on — a cache server address, database hosts,
+  absolute paths — so a backup's copy restored onto another server took the
+  whole site down before anything could repair it. The copy already on the site
+  is kept, and the restore log says which files were left alone.
+
+= 1.27.0 =
+* Fixed: **a large restore no longer stops part-way through the database.**
+  Restoring the database replaces the WordPress options table, and the
+  restore's own progress record and its "carry on" timer were rows in that
+  table — so on a site big enough to need several rounds of work, the round
+  that swapped the table in was the last one that ever ran. The site sat
+  half-restored, the dashboard showed the last progress it had heard of, and
+  if the backup came from another site, the hub could no longer reach this one
+  at all. The restore now puts its own state and this site's own credentials
+  back the moment the table is swapped in, and carries on.
+* Fixed: each round of a long restore now starts the next one immediately
+  instead of waiting for a timer, which roughly halves the wall-clock time of a
+  restore that spans many rounds — and no longer depends on a visitor arriving
+  to trigger it.
+* Improved: **restoring a large database is many times faster.** Backups now
+  write rows in batches rather than one statement per row, and the restore
+  replays them inside transactions, so a database that used to trickle in at
+  about a thousand rows a second now goes back at the speed of the disk.
+  Backups made by earlier versions restore exactly as before.
+* Improved: a restore interrupted by the hosting provider (a killed process, a
+  dropped database connection) now resumes exactly where its last saved
+  progress left off. Previously the rows written since the last save were
+  replayed on top of themselves, which on a bad day was enough errors to
+  abandon the restore.
+* Improved: a restore that resumes after a pause keeps the database session
+  settings the backup asked for (character set, foreign-key checks, the rule
+  that keeps a row with id 0 from being renumbered).
+* Improved: two rounds of one restore can no longer run at the same time.
+* Improved: the hub's restore page now says when it could not ask the site for
+  progress, and why, rather than showing the last answer as if it were live.
+* Developer note: `BULW_RESTORE_TICK_BUDGET` (seconds) shortens a restore's
+  per-round budget so that a multi-round restore can be reproduced on a small
+  test site.
+
+= 1.26.0 =
+* New: **the scan now reports program files stored on your site.** A malware scan
+  reads code — PHP, JavaScript, page templates — so an installer or a program
+  sitting in your media library was invisible to it. That is the commonest thing
+  a compromised WordPress site is actually used for: not vandalising the site, but
+  quietly hosting a file that is mailed out to other people, until the domain is
+  flagged by Google Safe Browsing or the host suspends the account. These are now
+  listed on the security tab.
+* New: a program stored under a name that says otherwise — a Windows or Linux
+  program saved as `.jpg`, `.pdf` or `.mp4` in the uploads folder — is reported as
+  a critical finding. There is no innocent reason for one, and it is exactly how
+  such a file is kept out of sight.
+* New: a program file found inside `wp-admin` or `wp-includes` is reported as
+  critical. WordPress itself ships none, in any language.
+* New: every one of these findings carries a SHA-256 checksum of the file, shown
+  next to it in your provider's dashboard. That is the part your provider can act
+  on: it identifies the file itself, so it can be checked against a malware
+  database and recognised if the same file turns up on another site.
+* Note: an ordinary program file elsewhere on the site is reported for
+  information only. It never marks the site as infected and never triggers an
+  alert — a business that distributes its own software has every right to store
+  one, and the scan says so rather than crying wolf.
+
+= 1.25.1 =
+* Fix: **a restore no longer hands this site another site's identity.** WordPress
+  keeps this plugin's settings in the database, so restoring a backup made on a
+  *different* site replaced this site's connection credentials with that site's —
+  and from that moment your provider's hub could not reach this site at all: no
+  health checks, no cron, no scans, no backups. Putting it right meant logging in
+  and pairing the site again by hand. The credentials, the hub address and the
+  backup passphrase are now carried across a restore and put back the instant the
+  database is in place. Everything else in the backup's settings is restored as
+  before.
+* Fix: the backup passphrase was replaced the same way, so the next backup was
+  encrypted with a passphrase recorded for a different site — something nobody
+  would discover until the day they needed it.
+* Fix: a backup no longer carries its own "restore in progress" marker, which
+  could drop one run's state onto a site part-way through another.
+
+= 1.25.0 =
+* New: **a backup can now be restored onto a site whose database tables are named
+  differently.** WordPress puts a short prefix in front of every one of its table
+  names, and it is rarely the same on two installs &mdash; so restoring a backup onto
+  a staging copy, or onto a site being rebuilt after a break-in, used to be refused
+  outright. Your provider can now ask for the tables to be renamed as they are
+  restored, which leaves the site reading its own names and needs no change to
+  wp-config.php at all. Everyone's role and personal settings are moved across with
+  them, so nobody loses their login.
+* Change: **the message shown when the names do not match no longer recommends
+  something harmful.** It used to suggest editing wp-config.php to match the backup.
+  On a site that is up, that stops WordPress finding its own database, takes the
+  site down, and stops this plugin running &mdash; which removes the only thing able to
+  perform the restore. The message now explains the two safe ways forward instead.
+
+= 1.24.1 =
+* Fix: **a restore that stopped explained itself in punctuation codes.** The messages
+  this site sends your provider when a restore cannot go ahead &mdash; the reason it
+  stopped, and the database errors behind it &mdash; were encoded for a web page here
+  before being sent, and then encoded a second time by the page that displayed them.
+  Every apostrophe and quotation mark in the one line meant to explain the failure
+  arrived as a run of digits and semicolons, including the table names in a database
+  error, which left the explanation unreadable exactly when it was needed. The
+  messages are now sent as written.
+
+= 1.24.0 =
+* New: **a restore can now be watched while it runs.** Putting a site back can
+  take an hour on a large one, and until now your provider's hub learned nothing
+  at all until it had finished &mdash; a spinner, and then an answer. This site now
+  reports every step of a restore as it goes: checking, downloading, decrypting,
+  the database, the files, the addresses, and the finish, each with how far
+  through it is and how long it has taken, alongside the run log as it is
+  written.
+* Change: a step that will not run says so from the start, and says why &mdash; a
+  database-only restore is not quietly "about to" restore your files.
+
+= 1.23.0 =
+* New: **the malware scan knows eighteen more kinds of planted code.** They were
+  written against real ones: the plugins compromised on wordpress.org in June
+  2024 and April 2026, the two backdoored plugins found there in 2026, and the
+  fake plugins that plant a hidden administrator, rewrite `wp-cron.php`, take a
+  role from the request, or unpack code fetched from a server nobody published.
+  Each check pairs the dangerous action with the thing that makes it
+  illegitimate, so an honest plugin doing the same work is not reported.
+* Fix: **eight existing checks reported honest code as malware.** A code comment
+  mentioning a shell command, a full-width video frame, a compressed setting, an
+  embedded font, a temporary-login plugin creating its account from variables,
+  and a plugin's own test files were each being flagged. Measured against the
+  250 most popular plugins and WordPress core, those checks now report nothing
+  there. Your provider's hub refuses to install an update it considers infected,
+  so this also unblocks updates it was wrongly refusing.
+
+= 1.22.2 =
+* Change: **nothing on your site changes in this release.** It exists because the
+  plugin's description here had fallen behind what the plugin actually does, and
+  the directory shows that text from the released version rather than from the
+  latest one &mdash; so correcting it takes a release.
+* Change: three features that shipped in 1.20.0, 1.21.0 and 1.22.0 were described
+  only in this changelog and not in the description anybody reads first: the
+  activity log on your own site, the scan the site starts for itself when a plugin
+  nobody published appears, and what a restore now does when it cannot finish.
+* Change: the security section described how requests between this site and your
+  provider are signed, and had been describing the form used before 1.11.0. The
+  signature has covered a single-use value per request since then, which is what
+  makes a captured request useless rather than merely short-lived.
+* Change: the screenshots in the directory listing were taken nine releases ago,
+  before the support card had a *Request help* button or a telephone number. They
+  are re-taken from this version.
+
+= 1.22.1 =
+* Fix: **backups of sites larger than 4 GB could not be completed.** Past that size the
+  archive was written in a form no unpacker can read, so the check that runs on every
+  finished archive rejected it and the backup was reported as failed with "the finished zip
+  could not be re-opened (code 21)". Smaller sites were never affected. On a site whose
+  hosting is missing PHP's `zip` extension that check cannot run, so an affected backup may
+  have been stored instead of failing &mdash; those cannot be restored, and should be
+  replaced with a fresh backup after updating.
+
+= 1.22.0 =
+* Improve: **a restore that cannot finish no longer leaves your site half-restored.** Each
+  table is now rebuilt alongside the live one and swapped in only once it is complete, so a
+  restore interrupted by a timeout, a server limit or an error leaves your database exactly
+  as it was instead of partly replaced. Long restores also pick themselves back up where
+  they stopped rather than starting over, and your site is put into maintenance mode only
+  while the database is actually being written.
+* Improve: **a restore now says when something went wrong.** Failed database statements are
+  counted and reported instead of being discarded, and a restore that could not create or
+  replace your tables stops immediately and explains why rather than finishing and
+  reporting success. Your provider's dashboard shows the difference.
+* Improve: **checks before a restore starts, so it fails before it can do damage.** Free
+  disk space, the database permissions the restore needs, whether the downloaded backup
+  matches what was stored, and whether the backup's tables match this site's are all
+  verified first. An incomplete download is now reported as an incomplete download rather
+  than as a wrong passphrase.
+* Improve: **restores can optionally remove files the backup does not contain**, for
+  recovering from a hack rather than from a mistake. Off unless your provider asks for it,
+  and never applied to your uploads.
+* Improve: **after a restore, the site is put back in working order**: caches are cleared
+  (so you see the restored site and not the old one), plugins and themes the restored
+  database names but that are no longer installed are deactivated rather than breaking the
+  site, and a pending WordPress database upgrade is completed.
+* Improve: backups and restores can no longer run at the same time. A backup started while
+  a restore was in progress could previously store a copy of a half-restored site.
+* Improve: web addresses are rewritten more completely on a restore &mdash; the WordPress
+  address and the site's folder path as well as the home address &mdash; and the rewrite can
+  no longer skip rows on large tables or be stopped by unusual stored data.
+* Improve: database triggers and stored routines are now included in backups and restored
+  with them.
+* Fix: the number of files a restore wrote is shown again on your provider's dashboard.
+* Fix: files whose names contain two dots in a row (`photo..2019.jpg`) are no longer
+  skipped by a restore.
+
+= 1.21.0 =
+* Improve: **the Activity log now records the things it was missing.** Updates installed on
+  this site by your provider are written down &mdash; what was updated, and anything that
+  failed &mdash; and so are a file being read off this server, a change to the provider
+  details shown on your dashboard, and a change to the address this site reports to.
+  Between them those were the actions with the biggest effect on the site and the least
+  trace of who asked for them. Nothing about how the plugin works changes; the log simply
+  answers more of the questions people bring to it.
+
+= 1.20.0 =
+* Add: **a plugin that appears out of nowhere is now scanned immediately.** When a plugin
+  turns up on your site that WordPress.org does not publish &mdash; a premium plugin you
+  installed by hand, or something nobody installed at all &mdash; the site starts a malware
+  scan itself, within seconds, and tells your provider what set it off. Fake plugins are
+  how most WordPress break-ins arrive, and until now the first look at one waited for the
+  next scheduled scan. Nothing is blocked, quarantined or deleted: the site looks, and your
+  provider decides. Anything appearing in the *must-use plugins* folder counts too, since a
+  file put there runs on every request with nothing to activate it and no way to switch it
+  off.
+
+= 1.19.0 =
+* Add: **German**. Every screen this plugin adds &mdash; the settings page, the dashboard
+  support card, every status message, every scan finding and every error &mdash; is
+  translated, in both *Deutsch* and *Deutsch (Sie)*. Nothing to configure: WordPress uses
+  your site's own language setting. The wording is formal throughout, because these
+  screens are read by the person whose site it is rather than by the agency maintaining
+  it.
+* Add: a page trace now lists the page's resource hints &mdash; the
+  `<link rel="preconnect">` and `<link rel="dns-prefetch">` tags &mdash; and says which
+  plugin asked for each one. That tag is the reason a page reaches out to a third-party
+  server before it has drawn anything, it is what a webfont privacy check flags, and it
+  was the one thing on a traced page the trace could not name: nothing enqueues it, and
+  WordPress prints it itself, so tracing the bytes only ever answered "WordPress". Hints
+  added through WordPress' own filter now carry the callback that added them; hints
+  printed straight into a theme template are found in the page and labelled with the file
+  that printed them.
+* Add: **server-configuration checks**. The `.htaccess`, `php.ini` and `.user.ini` files
+  inside your WordPress folder are now read and reported to your provider, with a history
+  of every time one of them changed. These are the one part of a WordPress install that
+  changes what the *server* does rather than what WordPress does &mdash; nothing in the
+  WordPress admin shows them, and a single line in one can outlive every other trace of a
+  break-in. Flagged: a file set to run before every request, a rule that makes uploaded
+  images execute as PHP, a redirect that only fires for search engines or for visitors
+  arriving from one, and a `php.ini` sitting in the media library, which has no legitimate
+  reason to exist.
+* Note: nothing is ever changed on your site. A good share of these directives are written
+  deliberately by a host or a security plugin, so the point is that you get to see them and
+  decide &mdash; not that they are removed for you. A folder correctly set to refuse PHP is
+  reported too, as good news rather than as a problem.
+* Add: the scan's signature list can now be updated by your provider without updating this
+  plugin. A new detection reaches your site within hours instead of waiting for a plugin
+  release to travel a whole fleet &mdash; and a signature that turns out to fire on a
+  legitimate plugin can be switched off just as quickly. A site that has never been paired,
+  or whose provider is unreachable, keeps scanning with the list this plugin ships.
+* Add: **email delivery is now monitored**. WordPress keeps no record of the mail a site
+  sends: when a contact form stops delivering, or an order confirmation never arrives, the
+  error is raised and thrown away and the site goes on looking perfectly healthy. This now
+  counts what the site tries to send and what fails, keeps the reason the mail server gave,
+  and reports which transport is doing it &mdash; PHP's `mail()`, an SMTP server, or the
+  plugin that configured one. Your provider sees it alongside everything else.
+* Note: no part of any message is recorded. Not the recipient, not the subject, not the
+  body &mdash; only how many were attempted, how many failed, and why. And "this site has
+  sent no email" is reported as exactly that rather than as a fault: a site with no forms
+  and no shop legitimately sends nothing for months.
+* Add: a malware scan can now be **cancelled** from your provider's hub. A full scan reads
+  every file on the site across several scheduled runs, so on a large or slow one it can
+  sit half-finished for a long time &mdash; and until now nothing could stop it, including
+  the next scan, which was refused because a run was already going. Cancelling stops the
+  walk on the site and lets a new scan start straight away.
+* Add: the backup passphrase field now shows how strong the passphrase is as you type.
+  Nothing is enforced &mdash; a backup passphrase is not a login, and nobody, including
+  your provider, can recover a backup without it, so being locked out by a rule you did
+  not expect would be far worse than a weak one. The meter simply says what helps:
+  **length beats punctuation**, and four unrelated words reach the top of the scale where
+  a short password with symbols in it does not.
+* Fix: a remote update could be killed part-way through by the host's PHP time limit. A
+  core update or a batch of plugin updates is downloaded, unpacked and installed inside a
+  single request, and thirty seconds &mdash; the default on a great many shared hosts
+  &mdash; is not long enough. The update is now taken off that clock and detached from the
+  connection that asked for it, so it always runs to completion even if the hub stops
+  waiting; the hub, for its part, now re-checks the site rather than reporting a slow
+  update as a failed one.
+
+= 1.18.0 =
+* Add: the malware scan now recognises the malicious plugins that arrive dressed as an ordinary plugin, not just the classic obfuscated remote-control scripts. A plugin absent from WordPress.org has no published files to check it against, so until now one like this surfaced only as *unverifiable* &mdash; never as malware &mdash; however plainly hostile its code. The scan now flags, as critical, a plugin that forges a login as an administrator it picked for the caller, that gates a privileged action on a secret key baked into the file, that creates an administrator from hard-coded credentials, that hides accounts from the users list, or that runs request data through a dynamic function call.
+* Note: each of these is matched by the thing that makes it illegitimate, not by an API a healthy plugin also uses &mdash; a login plugin that sets a session after checking a password is untouched, and WordPress' own installer, which creates the first administrator on every site, is not mistaken for a planted one. The false positives it must not raise are pinned by a test alongside the detections themselves.
+
+= 1.17.1 =
+* Fix: an untouched WordPress could be reported as having a missing or modified core file. A non-English WordPress installs the readme and licence in its own language too &mdash; `liesmich.html` on a German site, `licenza.html` on an Italian one, eight more names across the languages &mdash; and only the English `readme.html` and `license.txt` were treated as the documentation they are. So deleting them, which most hardening guides tell you to do and a good many hosts already have, was reported as a missing core file, and a copy edited to hide the version number or rewritten in transit was reported as a critical modification. Neither could be cleared: the file's own language package stopped shipping it years ago.
+* Change: the release's documentation is now recognised by what it is &mdash; a readme or licence sitting in the site root &mdash; rather than by a list of the English names, so the same is true of every language and of any name a future one uses. Files inside `wp-admin` and `wp-includes` are unaffected: nothing legitimately rewrites one of those, whatever its extension, and a modified one is still a critical finding. The skipped files are still pattern-scanned for malware exactly as before.
+
+= 1.17.0 =
+* Add: **page tracing**. Your provider can now ask this site, from their hub, to render one of its own public pages and report which file produced each line of the HTML that came back &mdash; core, a plugin, the theme, a must-use plugin, a drop-in. The question it exists to answer is the one nothing in WordPress answers: *which* plugin adds the Google Fonts tag, or the tracking script, or the markup nobody can find a setting for. Styles and scripts are reported separately with the callback that enqueued each one, because those tags are printed by WordPress itself and naming WordPress helps nobody.
+* Note: the trace never alters the page. Nothing is injected into the output, no marker and no comment; the attribution travels beside the HTML as byte offsets, so what is measured is exactly the page a visitor would have received. Two things it reports honestly rather than papering over: a page served straight from a page cache never reaches this plugin at all, and a plugin that captures whole sections of the page into its own output buffer collapses everything inside it to one line. Both are said out loud rather than guessed around.
+* Note: a trace runs only for a request carrying a single-use token this site minted seconds earlier for one specific page of its own, and the token is spent before the page renders. Only paths on this site can be traced, no file contents are ever read or sent, and every trace is written to the activity log.
+* Add: `POST /jgm/v1/trace` for the above. Additive: a hub too old to know about it never calls it, and a hub that calls it on an older release of this plugin is told the route does not exist rather than handed an empty answer.
+
+= 1.16.0 =
+* Add: the dashboard support card can show a telephone number for whoever maintains this site, alongside the email address. It is set by your provider in their hub and pushed here with the rest of the card, and the line is shown only when they have set one &mdash; a support card advertising a blank telephone number is worse than one without. On a phone it is a `tel:` link, because that is where a good share of WordPress dashboards are actually read.
+* Note: additive in both directions. A hub too old to send a number leaves the card exactly as it is today, and a number that arrives on a site running an older release of this plugin is simply ignored.
+
+= 1.15.0 =
+* Add: the malware scan now counts the plugins in `wp-content/plugins` itself and compares that against the list WordPress reports. Malware that hides a plugin does it by answering the question before WordPress can &mdash; the Plugins screen, this plugin's inventory and, worst of all, its file checks then all agree the plugin is not installed, so not one of its files is ever hashed against the published original. A plugin on disk that the list leaves out, or an active plugin file that declares no plugin at all so nothing can list it, is now reported as a critical finding.
+* Change: a plugin found this way is checked against WordPress.org along with the ones WordPress named, rather than being skipped for not appearing on a list it had removed itself from.
+* Note: a discrepancy is only reported when WordPress itself, asked again with its cached answer thrown away, disagrees with the answer it first gave. A plugin this plugin reads a header for and WordPress does not is treated as this plugin being wrong, and is not reported.
+* Add: must-use plugins are now reported. WordPress runs every `.php` file in `wp-content/mu-plugins` on every single request &mdash; nothing has to activate it, and the admin offers no way to switch one off &mdash; so dropping a file there is the tidiest way to install planted code. The scan now lists what is in there, which nothing in this plugin has ever done, and flags two cases outright: a file WordPress runs but leaves off its own must-use list (WordPress hides `index.php` from that list purely for being under 30 bytes, and `&lt;?php include"x";` is eighteen), and a file named to stay out of a directory listing, which WordPress runs anyway.
+* Add: the scan also reports when the Plugins screen is not showing an administrator the whole truth &mdash; a plugin filtered out of the list, or a whole tab of it hidden. Both are ordinary WordPress features that white-label plugins and managed hosts use on purpose, so both are reported as information rather than as a problem, naming whatever is being concealed so you can decide which it is.
+
+= 1.14.0 =
+* Add: a **Request help** button on the dashboard support card, next to Contact support. It asks for confirmation, then tells everyone on your provider's team &mdash; through the hub, already attached to this site &mdash; that this site needs attention, with an optional note. The mailto: link reaches one person's inbox and arrives without saying which site it is about; this reaches the whole team and does. Hidden on a site that is not connected to a hub.
+* Add: a **leftover-file check**. The hub can now ask this site for the artifacts an interrupted backup, a finished restore or a migration plugin left behind &mdash; a `wp-config.php.bak` the web server hands out as plain text, a `database.sql` in the web root, a Duplicator `installer.php`, another backup plugin's local archive folder, an unfinished working folder holding an unencrypted copy of the site &mdash; and delete the ones you pick. Only paths this site itself reported are ever deletable, and WordPress' own files never are.
+* Add: `POST /jgm/v1/residue` for the above, and `POST /api/support/request` in the reverse direction for the help button. Both are additive: an older hub never calls either.
+* Add: your provider can now switch off either button on the support card, or the card itself, from their hub. Turning off **Request help** closes the route as well as hiding the button, so nothing can be submitted through it. A hub too old to have an opinion leaves all three showing, exactly as before &mdash; the card is only ever removed because somebody chose to remove it. When it is, the Bulwarden screen says so, so the setting does not read as a bug.
+
+= 1.13.7 =
+* No change to the plugin. Like 1.13.6 it exists for the release itself: publishing to the plugin directory failed on the very first attempt, in the step that tells the directory which files a version has dropped &mdash; there was no previous version for this one to have dropped any, and the step could not cope with having nothing to do.
+
+= 1.13.6 =
+* No change to the plugin itself &mdash; it is 1.13.5 under a new number. The screenshots on the plugin directory name the version they were taken from, so publishing them alongside a matching release is what keeps the listing and the download describing the same thing.
+
+= 1.13.5 =
+* Fix: opening a running backup's log squeezed it into the half of the panel beside the Cancel button, leaving the button stranded in the middle of a column of log lines. The log now gets the full width of the panel.
+* Fix: the progress bar for the encryption and upload phases sat empty at 0% for a few seconds after each page load, before the first update reached it &mdash; directly under a line already saying how much had been transferred. It now appears only once there is progress to draw.
+* Change: the encryption passphrase field no longer stretches the whole width of the panel.
+
+= 1.13.4 =
+* Change: the Bulwarden screen has been rebuilt around the question it never answered &mdash; is this site actually protected right now. It opens with the connection, the encryption passphrase, the last backup and the last scan, each with its own state, and a site that has not been set up yet is walked through the three steps that finish it instead of being shown a disabled button and told to look elsewhere.
+* Add: a running backup now shows which phase it is in &mdash; database, files, encryption, upload &mdash; and its run log, which the site has been recording all along and never displayed. A failed or cancelled run stays on screen until something replaces it.
+* Add: the last scan is summarised with what it actually found, grouped by kind, and says plainly how much of the site could be checked against published originals and how much publishes none.
+* Add: a panel for what this server can do &mdash; PHP, the encryption extension, the archive backend, and whether WP-Cron is running &mdash; because a backup that never starts on one site is otherwise invisible from the admin.
+* Add: your provider's support details, as pushed by the hub, are now visible on the screen rather than only on the dashboard.
+* Add: the connect string and API key can be copied with a button, and the secret is masked until you ask to see it.
+* Fix: the progress bar for the encryption and upload phases never appeared, so a long upload looked identical to a stalled one.
+* Fix: the button that removes a backup exclusion did nothing when the click landed on its icon.
+
+= 1.13.3 =
+* Change: Bulwarden now has its own entry in the WordPress admin menu instead of sitting under Settings. It is a screen you come back to &mdash; to pair the site, set the backup passphrase, start a backup or read the activity log &mdash; not something configured once and forgotten.
+* Add: a **Settings** link on the plugin's row on the Plugins screen, so the way to it is where you look right after activating.
+
+= 1.13.2 =
+* Fix: an untouched WordPress could be reported as having a modified core file. WordPress publishes a separate package per language, and they differ in exactly one file it checks: `wp-includes/version.php`. The package a site installed is not the language it is displayed in &mdash; switching the admin language installs translation files and rewrites no core file at all &mdash; so a site whose two disagree (an English install later switched to German, or a German one switched to "Deutsch (Sie)") had that one file compared against a package it never installed. It was reported as a critical modification on every scan, and nothing an operator could do would clear it. The package on disk now decides which checksums are fetched, and if WordPress.org publishes none for it, that one file is left unchecked rather than judged against another package's.
+* Fix: core findings now tell the hub which package they were measured against, so the diff view can say why WordPress.org's copy of `version.php` differs from a localized site's rather than presenting it as an unexplained mismatch.
+
+= 1.13.1 =
+* Fix: some untouched plugins were reported as modified. WordPress.org publishes more than one accepted copy of a file whenever a release's repository copy and its downloadable zip drift apart &mdash; both are genuine, and a site can legitimately have installed either. Every published copy is now accepted, so a file matching any of them is clean. Affected files were reported as critical findings on plugins nothing had touched.
+* Fix: findings on those files now tell the hub every hash the file was measured against, so it can show you the diff instead of reporting that WordPress.org has no copy of the file.
+
+= 1.13.0 =
+* New: your hub can now see &mdash; and finish &mdash; an update that changed this site's files but never completed. The two that strand a site are a pending WordPress database upgrade (the "Database Update Required" screen every administrator is sent to, which the public site hides completely) and a leftover `.maintenance` lock from an update that died half-way. Both are reported to the hub, and both can be finished from it: the repair runs exactly what WordPress itself would have run, and nothing else.
+* New: a plugin waiting on its own database migration (WooCommerce, most commonly) is reported too. It is reported only &mdash; that migration belongs to its author and runs from their own screen.
+* New: a restore can now put back **only the database**, leaving every file on disk untouched. A bad content edit or a plugin that mangled its own tables is a database problem, and restoring the files alongside it would also undo every plugin, theme and core update made since the backup &mdash; including the security ones. Restores made by an older hub are unaffected and still restore everything.
+* Add: the health report now includes this plugin's own version, so your hub can tell which sites are new enough for a feature before offering it rather than after failing.
+
+= 1.12.0 =
+* New: when a file no longer matches the version published on WordPress.org, your hub can now show you the actual diff — the published file beside the one on your site, with the changed lines marked. A checksum mismatch on its own can't tell a caching plugin rewriting an asset apart from planted code appended to a core file; this is what tells them apart. Findings now carry the release they were compared against and the hash they should have had, so the hub can prove the copy it fetched really is the published one.
+* New: `POST /jgm/v1/file` returns the current contents of a file, and **only** of a file the site's own last scan flagged. It is not a general file read: anything not named by a finding is refused, as are wp-config.php, symlinks, paths outside the site, and files over 1 MB.
+
+= 1.11.1 =
+* Fix: the malware scan called a site infected over files that cannot run. A stylesheet, image or font inside a plugin or theme that no longer matches its published release is now reported as a warning rather than as a critical finding — the usual author of a rewritten `style.min.css` is a caching or optimisation plugin, not an attacker, and the file cannot execute either way. It is still checked, still reported, and still scanned for signatures; code files (PHP, JavaScript, HTML, SVG) and WordPress core are unaffected.
+* Change: findings now say what was actually observed — "no longer matches the version published on WordPress.org" — instead of implying a verdict. A checksum mismatch means a file changed after it was installed, which is a fact about the file, not a diagnosis of the site.
+
+= 1.11.0 =
+* Fix: sites intermittently reported themselves as unreachable to their hub, clearing again on the next check. Every signed request now carries a single-use nonce, so two legitimate requests that arrive in the same second are no longer mistaken for one being replayed and refused.
+* **This release must be installed alongside the matching hub update** — the two sign requests to each other, and the signing form changed on both sides at once.
+
+= 1.10.4 =
+* Fix: the malware scan flagged a plugin's readme file as "does not match the released version". wordpress.org generates a plugin's checksums once, at release, but authors keep editing the tagged readme afterwards (a "Tested up to" bump, a changelog typo), so this fired on most healthy sites. Readme, changelog and licence files inside a plugin or theme are now reported as informational instead of as a modified plugin — they are still checked, and code files are unaffected.
+* Fix: when file-integrity findings from several plugins were listed together, the section was titled after whichever plugin happened to sort first, so it named one plugin above a list that included others. Findings are now titled by what they are, with the affected plugin shown on each file.
+
+= 1.10.3 =
+* Fix: a missing or broken component at boot (e.g. an interrupted plugin update that leaves the site with a mix of old and new files) no longer takes down every page on the site. Each boot component now initializes in isolation, the same way a single failing Site Health test already can't break the rest of the health report.
+
+= 1.10.2 =
+* Fix: the uploads-folder hidden-PHP check still had false positives after 1.10.1 on images whose embedded color profile or gamma curve happened to be readable-looking binary (a narrow, slowly-drifting run of bytes that lands in printable ASCII without being text — and, being copied verbatim into every thumbnail WordPress generates, showed up identically across a whole set of derivative image sizes). It now also requires the readable run to contain actual letters, which genuine injected PHP always has (a function name, a keyword, at least a superglobal like `$_GET`) and this kind of structured binary noise essentially never does.
+
+= 1.10.1 =
+* Fix: the malware scan's uploads-folder check for hidden PHP could flag a legitimate image as a false positive — JPEG/PNG data is effectively random binary, and a large enough image has a real chance of containing a bare `<?=` by pure coincidence. It now also requires readable text to follow the tag, which genuine injected PHP always has but random image data essentially never does.
+
+= 1.10.0 =
+* Add: the malware scan's file-integrity check now also covers your **active theme**, the same byte-for-byte verification core files and wordpress.org-hosted plugins already get. A custom or premium theme with no published release to compare against is reported as unverifiable rather than treated as a finding, exactly like a premium plugin.
+* Fix: the malware scan's file-integrity check could wrongly report `wp-includes/version.php` as modified on a completely untouched WordPress install, on hosts where PHP's own cached view of that file can briefly disagree with what's actually on disk (e.g. after a core auto-update completes). The check now reads the version straight off disk instead of trusting that cache, and any other checksum mismatch is double-checked before being reported, in case it was caught mid-write.
+
+= 1.9.0 =
+* Remove: **white-labelling is gone.** The plugin always appears as "Bulwarden" with its real author in the plugins list, and can no longer be renamed, re-attributed or hidden from users who don't administer the site. Your provider's name, logo and support address still appear on the dashboard support card — that part is unchanged.
+* Change: all of this plugin's stored data moved to a `bulw_` prefix, as the Plugin Directory guidelines require. **There is no automatic migration**: a site updated from an earlier release finds no stored settings, and has to be re-paired with its hub (Settings → Bulwarden → Regenerate credentials, then paste the new connect string into the hub). Note the backup passphrase has to be re-entered too, and existing backups still need the *old* passphrase to decrypt — keep it before you change it.
+* Change: the settings screen's styles and scripts are now loaded as proper enqueued files instead of being written inline into the page, and two unnecessary loads of WordPress core files were removed.
+* Add: readme now documents every external service the plugin contacts, and what is sent to each.
+
+= 1.8.0 =
+* Add: when your provider restores a backup to this site, it can now choose whether to also rewrite every URL/domain found in the database to this site's own — on by default (unchanged), with the option to leave the restored content exactly as backed up, which matters when a backup is restored onto a different domain than the one it came from.
+
+= 1.6.0 =
+* Add: every backup keeps a detailed **run log** — each phase with timings, per-table row counts, anything skipped or pruned and why, and the exact operation that failed. It shows live on the Settings screen while a backup runs, travels to your provider with every finished backup, and is attached to failure reports, so a failed backup can be diagnosed remotely without server access.
+* Add: **chunked, resumable uploads**. Large backups are now sent in small, individually retried pieces that resume mid-file after a network error, instead of one huge request that a proxy body-size limit or dropped connection could doom outright. Falls back automatically when the hub doesn't support it yet. The old hard one-hour upload limit is gone — a genuinely stalled transfer still aborts within about 2 minutes, but a slow, healthy one is never cut off again.
+* Add: **end-to-end integrity checks**. The finished archive is verified on disk before it is encrypted (exact size, plus a full read-back of the archive index), and a SHA-256 of the encrypted blob travels with the upload so the hub can prove it stored exactly the bytes this site produced.
+* Add: a **disk-space preflight** refuses to start a backup that clearly cannot fit (based on the previous backup's size), failing in seconds with a clear message instead of after an hour of work — or filling the disk under the live site.
+* Add: a new streaming archive writer builds the backup in a single pass with no rewrites — dramatically less disk I/O on large sites (a 400 MB test tree dropped from ~24 GB of rewrite traffic to zero) — and already-compressed media (images, video, archives) is stored without recompression, cutting CPU time on media-heavy sites. Requires only zlib; ZipArchive remains as a fallback.
+* Fix: several ways a database dump could silently come out incomplete are now hard failures instead — a dropped database connection mid-dump no longer masquerades as "table finished", and a dump missing the options table is refused outright. Dumps are also taken as a single point-in-time snapshot, binary data is written in a corruption-proof form, database views are handled as views (previously their rows were duplicated as table data), and large rows can no longer exhaust memory.
+* Fix: an unreadable directory anywhere in the site (a root-owned folder, a mounted volume's lost+found) no longer aborts the entire backup — it is skipped, recorded, and reported.
+* Fix: sites whose plugins or themes are installed as symlinks now get an explicit record that those directories were not archived, instead of silently missing data.
+* Fix: a backup run killed by the host no longer leaves its temporary working directory — including an unencrypted copy of the site — behind forever; leftovers are cleaned up at the start of the next run.
+* Fix: a restored backup no longer carries the "backup in progress" state of the run that produced it, which could block new backups on the restored site for up to an hour.
+
+= 1.4.1 =
+* Fix: two `phpcs:ignore` comments in the 1.4.0 working-directory cleanup referenced sniff codes that don't exist, so they didn't actually suppress anything — the WordPress Plugin Check tool correctly flagged direct `rmdir()`/`scandir()` use. No functional change.
+
+= 1.4.0 =
+* Add: a "Cancel backup" button on the Settings screen, shown while a backup is running. It works even if the backup process is wedged, not just when it's responsive: it cleans up the working directory and notifies your provider immediately, rather than waiting for the process to notice.
+* Fix: a symlinked directory anywhere in the site (pointing at an ancestor, another site sharing storage, or a loop between two directories) could send the archiving step into unbounded recursion with no error — indistinguishable from a hang. Symlinked directories are no longer followed.
+* Fix: a stray Unix socket or FIFO under the site (e.g. a cache/queue backend's socket file) could make the archiver hang indefinitely trying to read it. Only regular files are ever archived now.
+* Fix: an upload that stalls completely (a proxy or load balancer silently dropping an idle transfer) now fails within about 2 minutes with a clear error, instead of hanging for up to an hour.
+* Fix: every backup's temporary working directory is now fully removed when it finishes — previously an empty folder was left behind after every single run, successful or not.
+
+= 1.3.0 =
+* Add: live backup status — the Settings screen now shows which step a running backup is on (dumping the database, archiving, encrypting, uploading), its size, and upload speed, refreshed automatically while it runs. Your provider can now also query this status directly, so a backup that crashes without reporting back no longer leaves its record stuck at "running" forever.
+* Add: only one backup can run at a time; starting a second one while another is in progress is refused with a clear reason instead of the two colliding.
+
+= 1.2.1 =
+* Fix: a phpcs:ignore comment for the backup-exclusions form field no longer covered the line it was meant to (Settings.php), and the repository now ships a `.gitattributes` pinning source files to LF line endings — no functional change.
+
+= 1.2.0 =
+* Add: backup exclusions are now a plain editable list on the Settings screen (add/remove a directory row) instead of a freeform textarea, pre-filled with every exclusion currently in effect — including the defaults, which used to be invisible and hardcoded.
+* Add: new default exclusions for the folders the most common alternative backup plugins (UpdraftPlus, All-in-One WP Migration, Duplicator, BackupBuddy, Total Upkeep, WP Clone) use for their own local archives, so they no longer bloat every backup by default.
+* Add: a `.git` directory is now excluded wherever it occurs in the site tree (not just at the site root), and is pruned from the walk entirely rather than iterated and discarded — much faster on a site with a large repository history.
+* Fix: sites that already had a custom backup-exclusions list keep the protection that used to be hardcoded (the cache/upgrade exclusion) via a one-time migration, so upgrading can't silently shrink what gets excluded.
+
+= 1.1.1 =
+* Fix: the plugin's own pre-branding default (Settings menu label, admin plugins-list name) is now `Bulwarden` instead of the generic `Site Maintenance` placeholder left over from before the rebrand — matches the hub's own agency branding default, which already shipped as `Bulwarden`. An agency's white-label branding still overrides it after a site is paired.
+
+= 1.1.0 =
+* Add: the malware scan's signature walk (Layer B) now skips any file already proven byte-identical to its published release by the checksum verifier (Layer A) — a pattern match inside code the vendor actually shipped isn't evidence of compromise on this site, so it no longer gets reported.
+* Fix: the scan no longer flags its own installation folder. It isn't hosted on wordpress.org so it was never checksum-verified, and its own pattern documentation quotes the very strings the signature scanner looks for — which the scanner was matching against itself.
+
+= 1.0.2 =
+* Fix: text domain corrected to `bulwarden` (header and every translatable string). The 1.0.0 revert to `jg-maintenance` was itself a mistake: it matched this plugin's source-repo folder name rather than its actual installed slug, which has shipped as `bulwarden` since 0.3.2.
+* Fix: the restore process's self-protection check (skip this plugin's own folder mid-restore, so it can't overwrite the code that's running it) was still checking `wp-content/plugins/jg-maintenance` and so silently failed to protect the real `wp-content/plugins/bulwarden` install.
+
+= 1.0.1 =
+* Fix: resolved the remaining WordPress Plugin Check findings — the header/translatable-string text domain regression from 1.0.0 (see below), a stale `Tested up to`, and several false-positive warnings (direct file I/O in the backup/restore subsystem, direct `$wpdb` calls, `set_time_limit()` in background jobs, and core-filter lookups) now carry documented justification so they no longer flag.
+
+= 1.0.0 =
+* Fix: text domain reverted to `jg-maintenance` everywhere (header and every translatable string). It must match the plugin's slug/folder name, not the `Bulwarden` brand — the earlier switch to `bulwarden` broke WordPress.org's text-domain convention despite matching the new name.
+* Add: a Privacy section documenting exactly what data is sent to a paired hub, and when.
+* Harden: encrypted backup uploads now honor a site's configured HTTP proxy and verify TLS certificates the way the WordPress HTTP API does, rather than relying on raw curl defaults.
+
+= 0.3.3 =
+* No plugin changes. Version bump only, to re-cut a release after a suite CI fix (release:maintenance/deploy:plugin were still looking up the pre-rebrand plugin slug).
+
+= 0.3.2 =
+* Fix: main plugin file renamed to bulwarden.php to match the Bulwarden rebrand (the CI build looks up the file by plugin slug).
+
+= 0.3.1 =
+* Rebrand: the plugin is now Bulwarden (user-facing strings, plugin header, and default branding).
+
+= 0.3.0 =
+* Rebrand: the plugin is now Bulwark, the site agent for Bulwarden (user-facing strings and plugin header).
+
+= 0.2.3 =
+* Backups: the archiver now tolerates files that are deleted or replaced mid-backup (e.g. another backup plugin rotating its own files) — the affected files are skipped and logged instead of aborting the whole backup.
+
+= 0.2.2 =
+* Backups: admin-configurable exclusion paths (Settings → JG Maintenance → Backup exclusions) so directories the plugin can't know about on its own — e.g. a legacy backup plugin's folder — can be left out of the archive instead of bloating every future backup.
+
+= 0.1.0 =
+* Initial scaffold: client agent with signed REST API, health + security collectors, remote updates, white-label settings. (Hub is a separate webapp.)

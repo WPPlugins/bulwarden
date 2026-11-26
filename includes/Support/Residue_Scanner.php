@@ -74,6 +74,22 @@ class Residue_Scanner {
 		'wp-settings.php',
 	);
 
+	/**
+	 * File names that guard a folder rather than belong to its contents.
+	 *
+	 * Never reported as update scratch: they are what keeps the folder's
+	 * listing closed between updates.
+	 *
+	 * @var string[]
+	 */
+	private static $guard_files = array(
+		'index.php',
+		'index.html',
+		'index.htm',
+		'.htaccess',
+		'web.config',
+	);
+
 	/** Severity levels, loudest first. */
 	const CRITICAL = 'critical';
 	const WARNING  = 'warning';
@@ -425,13 +441,25 @@ class Residue_Scanner {
 			self::join( self::uploads_relative(), 'jgm-restore' ),
 		);
 
-		$running = class_exists( '\JGMaintenance\Backup\Backup_Status' )
-			&& \JGMaintenance\Backup\Backup_Status::is_running();
+		$running = ( class_exists( '\JGMaintenance\Backup\Backup_Status' )
+				&& \JGMaintenance\Backup\Backup_Status::is_running() )
+			|| ( class_exists( '\JGMaintenance\Restore\Restore_Status' )
+				&& \JGMaintenance\Restore\Restore_Status::is_running() );
+
+		// The folder an unfinished restore is working in, even when its status
+		// is too old to count as running: a restore paused between two ticks
+		// is still a restore, and its folder carries the downloaded blob, the
+		// archive and this site's captured identity across them. Deleting it
+		// would fail the restore at its next tick with nothing to say why.
+		$restore_dir = self::restore_work_dir();
 
 		$found = array();
 		foreach ( $roots as $root ) {
 			foreach ( self::entries( $root ) as $name => $path ) {
 				if ( ! is_dir( $path ) || 0 !== strpos( $name, 'work-' ) ) {
+					continue;
+				}
+				if ( '' !== $restore_dir && self::same_path( $path, $restore_dir ) ) {
 					continue;
 				}
 				if ( $running ) {
@@ -454,6 +482,41 @@ class Residue_Scanner {
 	}
 
 	/**
+	 * The working directory of a restore that has not reached a terminal step.
+	 *
+	 * @return string Absolute path, or '' when there is none.
+	 */
+	private static function restore_work_dir() {
+		if ( ! class_exists( '\JGMaintenance\Restore\Restore_Status' ) ) {
+			return '';
+		}
+		$status = \JGMaintenance\Restore\Restore_Status::get();
+		if ( ! is_array( $status ) || empty( $status['work_dir'] ) ) {
+			return '';
+		}
+		$step = isset( $status['step'] ) ? (string) $status['step'] : '';
+		if ( in_array( $step, \JGMaintenance\Restore\Restore_Status::TERMINAL_STEPS, true ) ) {
+			return '';
+		}
+		return (string) $status['work_dir'];
+	}
+
+	/**
+	 * Whether two paths name the same directory, whatever their separators.
+	 *
+	 * @param string $a One path.
+	 * @param string $b The other.
+	 * @return bool
+	 */
+	private static function same_path( $a, $b ) {
+		$norm = static function ( $p ) {
+			$real = realpath( $p );
+			return rtrim( str_replace( '\\', '/', false !== $real ? $real : $p ), '/' );
+		};
+		return $norm( $a ) === $norm( $b );
+	}
+
+	/**
 	 * WordPress' own update scratch space, left behind by an interrupted update.
 	 *
 	 * @return array
@@ -462,6 +525,12 @@ class Residue_Scanner {
 		$found = array();
 		foreach ( array( 'wp-content/upgrade', 'wp-content/upgrade-temp-backup' ) as $root ) {
 			foreach ( self::entries( $root ) as $name => $path ) {
+				// A directory-listing guard (`index.php` "Silence is golden",
+				// `.htaccess` deny) is put there on purpose by hosts and hardening
+				// plugins, not by an update, and deleting it re-opens the listing.
+				if ( ! is_dir( $path ) && in_array( strtolower( $name ), self::$guard_files, true ) ) {
+					continue;
+				}
 				$found[] = self::describe(
 					self::join( $root, $name ),
 					$path,
@@ -643,7 +712,7 @@ class Residue_Scanner {
 
 		$ok = is_dir( $path ) ? self::remove_tree( $path ) : @unlink( $path ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.unlink_unlink -- WP_Filesystem is unavailable in a REST context without credentials; the failure is reported to the hub verbatim.
 		if ( ! $ok ) {
-			return new WP_Error( 'bulw_delete_failed', __( 'The file could not be deleted — check its permissions.', 'bulwarden' ) );
+			return new WP_Error( 'bulw_delete_failed', __( 'The file could not be deleted. Check its permissions.', 'bulwarden' ) );
 		}
 		return true;
 	}

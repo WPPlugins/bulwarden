@@ -7,7 +7,7 @@
  * same thing — the health snapshot carries `from_wporg` per plugin and the hub
  * alerts on a new one — but it only learns of it when it next polls, which is
  * hourly by default. That is the right cadence for telling somebody; it is the
- * wrong one for looking. A fake-plugin backdoor is at its most findable in the
+ * wrong one for looking. A fake plugin is at its most findable in the
  * minutes after it lands, before it has had a cron tick to write itself
  * somewhere else, and the site is the only party present at that moment. So the
  * *judgement* stays the hub's — it holds the agency's acknowledgements, and it
@@ -41,6 +41,9 @@ namespace JGMaintenance\Scan;
 
 use JGMaintenance\Client\Health_Collector;
 use JGMaintenance\Support\Audit_Log;
+use JGMaintenance\Support\Crash_Guard;
+use JGMaintenance\Support\Plugin_Hold;
+use JGMaintenance\Support\Plugin_Lock;
 use JGMaintenance\Support\Settings_Store;
 
 defined( 'ABSPATH' ) || exit;
@@ -220,6 +223,21 @@ class Install_Watch {
 		$new_plugins = array_values( array_diff( $plugins, $known['plugins'] ) );
 		$new_mu      = array_values( array_diff( $mu, $known['mu'] ) );
 
+		// Recorded before any of the early returns below, and in this request:
+		// a plugin that fatals every request also fatals the cron run a
+		// deferred step would have waited for.
+		if ( $new_plugins && class_exists( Crash_Guard::class ) ) {
+			Crash_Guard::note_arrivals( $new_plugins );
+		}
+
+		// Arrivals while the agency has the lock open are theirs: remembered
+		// now, in the request that installed them, so the hold does not take
+		// them on the first look after the window closes (the baseline may not
+		// move until the hub has accepted the scan request).
+		if ( ( $new_plugins || $new_mu ) && method_exists( Plugin_Lock::class, 'admit' ) ) {
+			Plugin_Lock::admit( $new_plugins, $new_mu );
+		}
+
 		if ( ! $new_plugins && ! $new_mu ) {
 			// Nothing arrived, but something may have *gone*. Record that, so a
 			// plugin deleted today and re-installed next week is seen as the
@@ -251,6 +269,27 @@ class Install_Watch {
 		if ( ! $suspects ) {
 			self::store( $plugins, $mu, 0 );
 			return array( 'new' => count( $new_plugins ) + count( $new_mu ) );
+		}
+
+		// Hold the arrivals the instant they are found, if the agency's policy
+		// says to — deactivate them before they run a second request, which is
+		// what prevents the downtime a crashing one causes and stops a malicious
+		// one executing again. Done here, before every early return below and in
+		// whichever request first saw the arrival (a page load included), because
+		// a plugin that fatals on load fatals the cron tick a deferred hold would
+		// wait for. The scan still runs and judges the files where they sit; the
+		// hub decides, from its verdict, whether to release or quarantine.
+		if ( class_exists( Plugin_Hold::class ) ) {
+			Plugin_Hold::hold( $suspects );
+		}
+
+		// Under the `lock` policy, a new *must-use* plugin cannot be held — it
+		// has no active_plugins entry to switch off — so it is moved out of the
+		// mu-plugins directory instead. `quarantine_mu()` is a no-op unless the
+		// policy is `lock`. `$new_mu` is every mu file that appeared since the
+		// baseline, which is exactly the set lock forbids.
+		if ( $new_mu && class_exists( Plugin_Lock::class ) ) {
+			Plugin_Lock::quarantine_mu( $new_mu );
 		}
 
 		// No hub to report to. Record the arrival anyway rather than holding on
@@ -369,7 +408,7 @@ class Install_Watch {
 		// Must-use plugins are never published by wordpress.org and nothing
 		// activates them: the file being there is the whole of their
 		// installation, and that is what makes the directory the favourite place
-		// to leave a backdoor. So every arrival in it counts, with no
+		// to leave planted code. So every arrival in it counts, with no
 		// marketplace question to ask about it.
 		if ( $new_mu ) {
 			foreach ( Plugin_Census::mu_plugins() as $entry ) {
@@ -428,7 +467,18 @@ class Install_Watch {
 		if ( ! defined( 'WPMU_PLUGIN_DIR' ) || ! is_dir( WPMU_PLUGIN_DIR ) ) {
 			return array();
 		}
-		return Plugin_Census::mu_loaded( wp_normalize_path( untrailingslashit( WPMU_PLUGIN_DIR ) ) );
+		$root    = wp_normalize_path( untrailingslashit( WPMU_PLUGIN_DIR ) );
+		$entries = Plugin_Census::mu_loaded( $root );
+		// The safe-boot file this build wrote is not an arrival — but only a
+		// byte-identical one: anything else of that name is watched like any
+		// other must-use plugin (Support\Safe_Boot::is_ours()).
+		if ( class_exists( \JGMaintenance\Support\Safe_Boot::class ) ) {
+			$own = \JGMaintenance\Support\Safe_Boot::FILE;
+			if ( in_array( $own, $entries, true ) && \JGMaintenance\Support\Safe_Boot::is_ours( $root . '/' . $own ) ) {
+				$entries = array_values( array_diff( $entries, array( $own ) ) );
+			}
+		}
+		return $entries;
 	}
 
 	/**

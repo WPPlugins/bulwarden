@@ -51,8 +51,16 @@ defined( 'ABSPATH' ) || exit;
  */
 class Database_Scanner {
 
-	/** Rows fetched per query. */
-	const BATCH = 200;
+	/**
+	 * Rows fetched per query.
+	 *
+	 * Each row can carry up to `MAX_VALUE_BYTES`, so this is also the memory
+	 * one query may cost: 200 was up to 200 MB in one `get_results()`, past
+	 * any shared host's memory limit — and a memory fatal is not a
+	 * `Throwable`, so the scan died with nothing saved and nothing reported
+	 * (1.34.0). 25 keeps the worst case at 25 MB.
+	 */
+	const BATCH = 25;
 
 	/** Values larger than this are skipped: a cache blob, not an injection. */
 	const MAX_VALUE_BYTES = 1048576; // 1 MB.
@@ -70,48 +78,28 @@ class Database_Scanner {
 	const ADMIN_HIDDEN = 'db_admin_hidden';
 
 	/**
-	 * The rules this plugin ships — the floor a site with no hub scans with.
+	 * The built-in rules, as the hub publishes them (1.42.0).
 	 *
-	 * Deliberately two, and deliberately narrow, for the reason the signature
-	 * table is: a false positive here is an agency told a customer's content is
-	 * malware. Everything campaign-specific belongs on the hub, where it can be
-	 * withdrawn in a minute.
+	 * Deliberately few and narrow, for the reason the signature table is: a
+	 * false positive here is an agency told a customer's content is malware.
+	 * They lived in this file until hosting providers' malware scanners started
+	 * quarantining the plugin over the decoder chains a database rule has to
+	 * spell out; the hub's `sites/scanner_builtins.json` holds them now, and a
+	 * site that has not fetched it runs only the structural `db_admin_hidden`.
 	 *
 	 * @return array
 	 */
 	public static function builtin_rules() {
-		return array(
-			// Code that decodes itself and runs, stored as data. There is no
-			// reason for an option to hold `eval( base64_decode(` as text — a
-			// snippets plugin stores code, but not wrapped in its own decoder —
-			// and it is what a backdoor that lives in the database looks like
-			// when a file-based one `include`s it back out.
-			array(
-				'id'       => 'db_option_code_payload',
-				'severity' => 'critical',
-				'label'    => 'A database option holds code that decodes and runs itself',
-				'target'   => 'option',
-				'pattern'  => '/\b(?:eval|assert)\s*\(\s*(?:base64_decode|gzinflate|gzuncompress|gzdecode|str_rot13|strrev|hex2bin)\s*\(/i',
-				'names'    => array(),
-			),
-			// A script in post content that decodes or assembles what it runs.
-			// Page builders and embeds put ordinary `<script>` tags in posts all
-			// the time, so the tag alone is not it; the decoder inside it is what
-			// the injected-redirect campaigns share. `warning`, because an old
-			// hand-written analytics snippet can look the same.
-			array(
-				'id'         => 'db_post_obfuscated_script',
-				'severity'   => 'warning',
-				'label'      => 'A post contains a script that decodes what it runs',
-				'target'     => 'post',
-				'pattern'    => '/<script\b[^>]*>[^<]{0,4000}?(?:\beval\s*\(|String\.fromCharCode\s*\(|\batob\s*\(|document\.write\s*\(\s*unescape\s*\()/i',
-				'post_types' => array(),
-			),
-		);
+		// `method_exists`, for `rules()`' reason below: an interrupted swap can
+		// leave a `Rule_Set` from before 1.42.0 beside this file.
+		if ( ! method_exists( __NAMESPACE__ . '\Rule_Set', 'builtin_database_rules' ) ) {
+			return array();
+		}
+		return Rule_Set::builtin_database_rules();
 	}
 
 	/**
-	 * The rules this scan runs: built-ins minus what the hub withdrew, plus the hub's.
+	 * The rules this scan runs: the hub's built-ins minus what it withdrew, plus its own.
 	 *
 	 * @return array
 	 */
@@ -253,7 +241,7 @@ class Database_Scanner {
 				$cursor['hits'][ $rule['id'] ] = $hits + 1;
 				// A value starts outside any string, so everything before the
 				// match is what says whether the match opens inside one.
-				$findings[] = self::finding( $rule, $row['path'], $m[0][0], ! empty( $row['public'] ), substr( $subject, 0, (int) $m[0][1] ) );
+				$findings[] = self::finding( $rule, $row['path'], $m[0][0], ! empty( $row['public'] ), substr( $subject, 0, (int) $m[0][1] ), $subject );
 			}
 		}
 
@@ -302,6 +290,85 @@ class Database_Scanner {
 			return in_array( $row['type'], $rule['post_types'], true );
 		}
 		return true;
+	}
+
+	/**
+	 * Whether a rule fires on a row, exactly as `batch()` asks it.
+	 *
+	 * Public for `Database_Cleaner` (1.45.0), which asks it once more of a row
+	 * the last scan flagged before deleting anything: a value repaired by hand
+	 * since the scan must not be deleted on the strength of what it used to say.
+	 *
+	 * @param array $rule Rule.
+	 * @param array $row  Row in the scanner's shape.
+	 * @return bool
+	 */
+	public static function matches( array $rule, array $row ) {
+		if ( ! isset( $rule['target'], $rule['pattern'] ) || ! self::applies( $rule, $row ) ) {
+			return false;
+		}
+		$subject = self::subject( $rule, $row );
+		return '' !== $subject && 1 === preg_match( $rule['pattern'], $subject );
+	}
+
+	/**
+	 * One row, in the shape `batch()` hands to the rules, from its pseudo-path.
+	 *
+	 * `null` when the path names nothing this scanner reads, or a row that no
+	 * longer exists — the cleaner tells those two apart itself, by the path.
+	 *
+	 * @param string $path `db:options/<name>`, `db:posts/<id>`, `db:users/<id>` or `db:cron/<hook>`.
+	 * @return array|null `{target, key, row}`, the row null when it is gone.
+	 */
+	public static function row_for_path( $path ) {
+		global $wpdb;
+		if ( ! preg_match( '#\Adb:(options|posts|users|cron)/(.+)\z#s', (string) $path, $m ) ) {
+			return null;
+		}
+		$kind = $m[1];
+		$key  = $m[2];
+
+		if ( 'options' === $kind ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- the row as stored, below every option filter.
+			$raw  = $wpdb->get_results( $wpdb->prepare( "SELECT option_id, option_name, option_value FROM {$wpdb->options} WHERE option_name = %s LIMIT 1", $key ), ARRAY_A );
+			$rows = self::option_shape( is_array( $raw ) ? $raw : array() );
+			return array(
+				'target' => 'option',
+				'key'    => $key,
+				'row'    => $rows ? $rows[0] : null,
+			);
+		}
+		if ( 'cron' === $kind ) {
+			$found = null;
+			foreach ( self::cron_rows()['rows'] as $row ) {
+				if ( $row['value'] === $key ) {
+					$found = $row;
+					break;
+				}
+			}
+			return array(
+				'target' => 'cron',
+				'key'    => $key,
+				'row'    => $found,
+			);
+		}
+		if ( ! ctype_digit( $key ) || (int) $key < 1 ) {
+			return null;
+		}
+		$id   = (int) $key;
+		$page = 'posts' === $kind ? self::post_rows( $id - 1 ) : self::user_rows( $id - 1 );
+		$row  = null;
+		foreach ( $page['rows'] as $candidate ) {
+			if ( 'db:' . $kind . '/' . $id === $candidate['path'] ) {
+				$row = $candidate;
+				break;
+			}
+		}
+		return array(
+			'target' => 'posts' === $kind ? 'post' : 'user',
+			'key'    => $id,
+			'row'    => $row,
+		);
 	}
 
 	/**
@@ -398,7 +465,7 @@ class Database_Scanner {
 	private static function post_rows( $after ) {
 		global $wpdb;
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- a read-only scan of post content.
-		$result = $wpdb->get_results( $wpdb->prepare( "SELECT ID, post_type, post_status, IF(LENGTH(post_content) <= %d, post_content, '') AS post_content FROM {$wpdb->posts} WHERE ID > %d ORDER BY ID ASC LIMIT %d", self::MAX_VALUE_BYTES, $after, self::BATCH ), ARRAY_A );
+		$result = $wpdb->get_results( $wpdb->prepare( "SELECT ID, post_type, post_status, post_password, IF(LENGTH(post_content) <= %d, post_content, '') AS post_content FROM {$wpdb->posts} WHERE ID > %d ORDER BY ID ASC LIMIT %d", self::MAX_VALUE_BYTES, $after, self::BATCH ), ARRAY_A );
 		$result = is_array( $result ) ? $result : array();
 		$rows   = array();
 		foreach ( $result as $raw ) {
@@ -408,7 +475,13 @@ class Database_Scanner {
 			$rows[] = array(
 				'type'   => (string) $raw['post_type'],
 				'value'  => (string) $raw['post_content'],
-				'public' => 'publish' === $raw['post_status'],
+				// Public means anyone can read it: published, not behind a post
+				// password, and of a type the front end shows. Form-submission
+				// stores (Flamingo) publish rows nobody is meant to see.
+				'public' => 'publish' === $raw['post_status'] && empty( $raw['post_password'] )
+					&& ( function_exists( 'is_post_type_viewable' )
+						? is_post_type_viewable( (string) $raw['post_type'] )
+						: in_array( $raw['post_type'], array( 'post', 'page' ), true ) ),
 				'path'   => 'db:posts/' . (int) $raw['ID'],
 			);
 		}
@@ -445,7 +518,7 @@ class Database_Scanner {
 	 * Every scheduled event, one row per hook.
 	 *
 	 * The hook name is what a rule matches: a cron hook is how a database
-	 * backdoor gets itself run again, and the name is the stable part.
+	 * implant gets itself run again, and the name is the stable part.
 	 *
 	 * @return array
 	 */
@@ -475,7 +548,7 @@ class Database_Scanner {
 	/**
 	 * Administrators the database holds that `get_users()` does not return.
 	 *
-	 * The database-side twin of `Plugin_Census`. A backdoor that creates an
+	 * The database-side twin of `Plugin_Census`. Planted code that creates an
 	 * administrator also hides it — a `pre_user_query` filter that excludes its
 	 * ID, which is what `hidden_user_query` looks for in the file — because an
 	 * owner who sees an account called `wpadmin2` deletes it. Reading usermeta
@@ -545,14 +618,19 @@ class Database_Scanner {
 	 * @param string $matched What matched.
 	 * @param bool   $is_public Whether the value is already public.
 	 * @param string $before  The value up to the match.
+	 * @param string $value   The whole value, so a bare setting can be redacted whole.
 	 * @return array
 	 */
-	private static function finding( array $rule, $path, $matched, $is_public, $before = '' ) {
+	private static function finding( array $rule, $path, $matched, $is_public, $before = '', $value = null ) {
 		$matched = (string) $matched;
 		if ( ! $is_public && class_exists( __NAMESPACE__ . '\Redactor' ) ) {
-			$matched = method_exists( __NAMESPACE__ . '\Redactor', 'redact_in' )
-				? Redactor::redact_in( $before, $matched )
-				: Redactor::redact( $matched );
+			if ( null !== $value && method_exists( __NAMESPACE__ . '\Redactor', 'redact_value' ) ) {
+				$matched = Redactor::redact_value( $value, $before, $matched );
+			} elseif ( method_exists( __NAMESPACE__ . '\Redactor', 'redact_in' ) ) {
+				$matched = Redactor::redact_in( $before, $matched );
+			} else {
+				$matched = Redactor::redact( $matched );
+			}
 		}
 		$flat = preg_replace( '/\s+/', ' ', $matched );
 		return array(

@@ -1,5 +1,21 @@
 <?php
 /**
+ * Streams and executes a .sql dump through $wpdb.
+ *
+ * @package JGMaintenance
+ */
+
+namespace JGMaintenance\Restore;
+
+defined( 'ABSPATH' ) || exit;
+
+// phpcs:disable WordPress.DB.DirectDatabaseQuery -- replaying a SQL dump is inherently a set of direct, uncacheable statements; this rule is already excluded project-wide in phpcs.xml.dist.
+// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- restoring a SQL dump means replaying its statements verbatim; table identifiers cannot be bound via $wpdb->prepare(). Everything here is parsed from this site's own encrypted backup, decryptable only with the passphrase configured locally, never from a request.
+// phpcs:disable WordPress.Security.EscapeOutput.ExceptionNotEscaped -- same reasoning as `Restore_Manager`: these messages are reported to the hub, never rendered here, and they quote `$wpdb->last_error` verbatim — HTML-escaping a MySQL error turns every table name it names into `&#039;wp_posts&#039;` on the page that is meant to explain the failure.
+
+/**
+ * Streams and executes a .sql dump through $wpdb.
+ *
  * Replays a `database.sql` produced by the JG Maintenance backup dumper.
  *
  * The dump writes exactly one statement terminated by ";\n", and escapes all
@@ -88,20 +104,6 @@
  * all; base64 inside a comment can, and has the additional property that an
  * *older* importer — whose `strip_comments()` drops every `--` line — skips them
  * entirely and behaves exactly as it did before they existed.
- *
- * @package JGMaintenance
- */
-
-namespace JGMaintenance\Restore;
-
-defined( 'ABSPATH' ) || exit;
-
-// phpcs:disable WordPress.DB.DirectDatabaseQuery -- replaying a SQL dump is inherently a set of direct, uncacheable statements; this rule is already excluded project-wide in phpcs.xml.dist.
-// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- restoring a SQL dump means replaying its statements verbatim; table identifiers cannot be bound via $wpdb->prepare(). Everything here is parsed from this site's own encrypted backup, decryptable only with the passphrase configured locally, never from a request.
-// phpcs:disable WordPress.Security.EscapeOutput.ExceptionNotEscaped -- same reasoning as `Restore_Manager`: these messages are reported to the hub, never rendered here, and they quote `$wpdb->last_error` verbatim — HTML-escaping a MySQL error turns every table name it names into `&#039;wp_posts&#039;` on the page that is meant to explain the failure.
-
-/**
- * Streams and executes a .sql dump through $wpdb.
  */
 class Database_Importer {
 
@@ -1154,6 +1156,12 @@ class Database_Importer {
 		}
 
 		++$state['failed'];
+		// Both halves leave the site in the restore report, so neither may carry
+		// row data: the statement is cut to its head (verb and table, never a
+		// VALUES list) and a value MySQL quotes back in its message — a
+		// duplicate key is the commonest, and it is somebody's email address —
+		// loses its contents.
+		$error = self::redact_error( $error );
 		self::record_error( $error . ' — while running: ' . self::excerpt( $statement ), $state );
 		if ( $log ) {
 			call_user_func( $log, sprintf( 'SQL error (%s): %s', '' !== $table ? $table : 'session', $error ) );
@@ -1348,8 +1356,48 @@ class Database_Importer {
 	 * @return string
 	 */
 	private static function excerpt( $statement ) {
-		$flat = preg_replace( '/\s+/', ' ', trim( $statement ) );
-		return strlen( $flat ) > 160 ? substr( $flat, 0, 160 ) . ' …' : $flat;
+		$flat = (string) preg_replace( '/\s+/', ' ', trim( (string) $statement ) );
+
+		// A row statement is named by its verb and its table, and nothing after.
+		if ( preg_match( '/^((?:INSERT|REPLACE)(?:\s+(?:LOW_PRIORITY|DELAYED|HIGH_PRIORITY|IGNORE))*\s+INTO\s+`?[^`\s(]+`?|UPDATE\s+`?[^`\s]+`?|DELETE\s+FROM\s+`?[^`\s]+`?)/i', $flat, $m ) ) {
+			return $m[1] . ' ...';
+		}
+
+		// Anything else stops before its first literal or parenthesis: a
+		// column list, a DEFAULT, a hex blob or a quoted value is where data
+		// would start.
+		$parts = preg_split( '/[\'"(]|\b0x[0-9a-f]/i', $flat, 2 );
+		$head  = rtrim( (string) $parts[0] );
+		if ( strlen( $head ) > 120 ) {
+			$head = substr( $head, 0, 120 );
+		}
+		return strlen( $head ) < strlen( $flat ) ? $head . ' ...' : $head;
+	}
+
+	/**
+	 * A MySQL error message with quoted *values* replaced by their length.
+	 *
+	 * MySQL quotes identifiers and values alike, and the identifiers are what
+	 * make the message useful (`Table 'wp_posts' doesn't exist`), so a quoted
+	 * string is kept only when it has an identifier's shape. A value follows
+	 * `entry`/`value` (`Duplicate entry 'jane@shop.test' for key …`) and is
+	 * always replaced; anything else not shaped like a name is too.
+	 *
+	 * @param string $error Error text from `$wpdb->last_error`.
+	 * @return string
+	 */
+	public static function redact_error( $error ) {
+		return (string) preg_replace_callback(
+			"/(\\b(?:entry|value:?|values?)\\s+)?'((?:\\\\.|[^'\\\\])*)'/i",
+			static function ( $m ) {
+				$is_value = '' !== $m[1];
+				if ( ! $is_value && preg_match( '/\A[A-Za-z0-9_$.\-]{1,64}\z/', $m[2] ) ) {
+					return $m[0];
+				}
+				return $m[1] . "'[" . strlen( $m[2] ) . " characters]'";
+			},
+			(string) $error
+		);
 	}
 
 	/**
@@ -1367,6 +1415,58 @@ class Database_Importer {
 	}
 
 	/**
+	 * The shape of this importer's temporary-table prefix (`bw` + six + `_`).
+	 */
+	const TEMP_PREFIX_PATTERN = '/\Abw[a-z0-9]{6}_/';
+
+	/**
+	 * Drop the temporary tables a restore left behind (1.34.0).
+	 *
+	 * An aborted import leaves every table it had built under its temporary
+	 * prefix — a whole second copy of the site's data, in the site's own
+	 * database, that nothing ever removed and that the next backup dumped. With
+	 * a prefix, only that run's tables go; with none, every table of this
+	 * shape does — unless the site's own table prefix has the same shape, in
+	 * which case nothing is guessed at and nothing is dropped.
+	 *
+	 * @param string $prefix One run's temporary prefix, or '' for any.
+	 * @return int Tables dropped.
+	 */
+	public static function drop_temp_tables( $prefix = '' ) {
+		global $wpdb;
+
+		$prefix = (string) $prefix;
+		if ( '' !== $prefix && ! preg_match( '/\Abw[a-z0-9]{6}_\z/', $prefix ) ) {
+			return 0;
+		}
+		if ( '' === $prefix && self::is_temp_name( (string) $wpdb->prefix ) ) {
+			return 0;
+		}
+		$like  = '' !== $prefix ? self::esc_like( $prefix ) . '%' : 'bw%';
+		$names = (array) $wpdb->get_col( $wpdb->prepare( 'SHOW TABLES LIKE %s', $like ) );
+		$gone  = 0;
+		foreach ( $names as $name ) {
+			$name = (string) $name;
+			if ( ! self::is_temp_name( $name ) || ( '' !== $prefix && 0 !== stripos( $name, $prefix ) ) ) {
+				continue;
+			}
+			$wpdb->query( 'DROP TABLE IF EXISTS ' . self::quote( $name ) );
+			++$gone;
+		}
+		return $gone;
+	}
+
+	/**
+	 * Whether a table name carries a temporary prefix of this importer's shape.
+	 *
+	 * @param string $name Table name.
+	 * @return bool
+	 */
+	public static function is_temp_name( $name ) {
+		return (bool) preg_match( self::TEMP_PREFIX_PATTERN, strtolower( (string) $name ) );
+	}
+
+	/**
 	 * Whether a table (or view) exists.
 	 *
 	 * @param string $table Table name.
@@ -1376,7 +1476,16 @@ class Database_Importer {
 		global $wpdb;
 
 		$found = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', self::esc_like( $table ) ) );
-		return (string) $found === (string) $table;
+
+		// Case-insensitively: on a server with `lower_case_table_names=1`
+		// (every Windows host, and some others) MySQL stores and reports the
+		// name folded, so `bwx_wp_wfBlocks7` comes back as `bwx_wp_wfblocks7`.
+		// An exact comparison read that as "no such table", `finalize_table()`
+		// took it for "nothing to move", and the live table silently kept its
+		// old rows while the restore reported success. `SHOW TABLES LIKE` is
+		// already case-insensitive on exactly those servers and exact on the
+		// others, so this cannot match a different table on either.
+		return null !== $found && 0 === strcasecmp( (string) $found, (string) $table );
 	}
 
 	/**

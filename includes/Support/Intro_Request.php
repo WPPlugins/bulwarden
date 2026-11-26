@@ -44,6 +44,9 @@ class Intro_Request {
 	/** Where an unpaired site asks, when nothing has told it otherwise. */
 	const DEFAULT_HUB = 'https://hub.bulwarden.net';
 
+	/** The hub's public page where a trial starts. */
+	const SIGNUP_PATH = '/pricing/';
+
 	/** Longest message accepted, in characters. */
 	const MAX_MESSAGE = 2000;
 
@@ -90,6 +93,41 @@ class Intro_Request {
 	public static function is_available() {
 		return '' === rtrim( (string) Settings_Store::get( 'client.hub_url' ), '/' )
 			&& '' !== self::hub_url();
+	}
+
+	/**
+	 * Where somebody who wants to run this site from a hub themselves signs up.
+	 *
+	 * The doorbell above is for an owner who wants the site looked after; this
+	 * is for one who wants the tool. Most people who find the plugin in the
+	 * directory are the second, and until this nothing told them a hub account
+	 * was something they could simply open — the connect string pointed at a
+	 * "Connect a site" form they had no way to reach. The hub's public pricing
+	 * page is where a trial starts, and its welcome email is what hands them a
+	 * password.
+	 *
+	 * Same gate as the doorbell: a paired site already has somebody, and a
+	 * vendor's sign-up button on an agency's customer's dashboard is exactly
+	 * what `is_available()` exists to keep off it.
+	 *
+	 * @return string Absolute URL, or '' when nothing should be offered.
+	 */
+	public static function signup_url() {
+		if ( ! self::is_available() ) {
+			return '';
+		}
+
+		/**
+		 * Filters the page an unpaired site sends a new hub customer to.
+		 *
+		 * A reseller whose hub has no public sign-up returns '' and the button
+		 * disappears; the doorbell and the connect string are unaffected.
+		 *
+		 * @param string $url The hub's public pricing page.
+		 */
+		$url = (string) apply_filters( 'bulw_signup_url', self::hub_url() . self::SIGNUP_PATH );
+
+		return esc_url_raw( $url );
 	}
 
 	/**

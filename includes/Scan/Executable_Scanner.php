@@ -1,5 +1,17 @@
 <?php
 /**
+ * Finds native executables and disguised binaries during the file walk.
+ *
+ * @package JGMaintenance
+ */
+
+namespace JGMaintenance\Scan;
+
+defined( 'ABSPATH' ) || exit;
+
+/**
+ * Finds native executables and disguised binaries during the file walk.
+ *
  * Native executables sitting on the site's disk (scan Layer B, beside the
  * signatures).
  *
@@ -12,7 +24,7 @@
  * part of the scan can see.
  *
  * **The site as a drop.** The commonest outcome of a compromised WordPress site
- * is not that the site is defaced but that it becomes *hosting*: the attacker
+ * is not that the site is vandalised but that it becomes *hosting*: the attacker
  * writes `invoice_2024.exe` into the uploads folder and sends the URL out in
  * mail, because a real domain with a real certificate gets past filters that a
  * fresh one does not. Nothing on the site misbehaves, so nothing else in this
@@ -20,16 +32,16 @@
  * flagging the domain or the host suspending the account, both of which take
  * days to undo.
  *
- * **A native backdoor.** Rarer and much worse: an ELF binary dropped somewhere
- * writable, kept alive by a cron entry or a `proc_open` from a webshell. The
- * webshell that started it is often small enough and novel enough to miss; the
+ * **A native implant.** Rarer and much worse: an ELF binary dropped somewhere
+ * writable, kept alive by a cron entry or a `proc_open` from a remote-control script. The
+ * remote-control script that started it is often small enough and novel enough to miss; the
  * binary it left behind is not, because it cannot pretend to be text.
  *
  * WordPress core blocks both from the media library — `wp_check_filetype_and_ext()`
  * refuses a MIME type outside `get_allowed_mime_types()` — which is exactly why
  * one on the disk is worth a sentence. It did not arrive the ordinary way. It
  * came over FTP, through a plugin that widened `upload_mimes` (many do, on
- * purpose), from `ALLOW_UNFILTERED_UPLOADS`, or through the upload endpoint
+ * purpose), from a wp-config switch that lifts the filter, or through the upload endpoint
  * somebody was exploiting.
  *
  * **Almost all of this is graded `info`, and that is the design rather than
@@ -67,16 +79,6 @@
  * None of these ids belongs in the hub's `malware.INTEGRITY_IDS`. They are not
  * claims that a file differs from a published release; they are claims about
  * what a file *is*.
- *
- * @package JGMaintenance
- */
-
-namespace JGMaintenance\Scan;
-
-defined( 'ABSPATH' ) || exit;
-
-/**
- * Finds native executables and disguised binaries during the file walk.
  */
 class Executable_Scanner {
 

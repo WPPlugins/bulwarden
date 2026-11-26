@@ -1,5 +1,24 @@
 <?php
 /**
+ * Runs a restore from a hub-hosted encrypted backup.
+ *
+ * @package JGMaintenance
+ */
+
+namespace JGMaintenance\Restore;
+
+use JGMaintenance\Backup\Cipher;
+use JGMaintenance\Support\Audit_Log;
+use JGMaintenance\Support\Cron_Kick;
+use JGMaintenance\Support\Safe_Boot;
+use JGMaintenance\Support\Settings_Store;
+use ZipArchive;
+
+defined( 'ABSPATH' ) || exit;
+
+/**
+ * Runs a restore from a hub-hosted encrypted backup.
+ *
  * Orchestrates a hub-triggered restore: download the encrypted backup this
  * site itself produced, decrypt it with the locally-configured passphrase,
  * import the database, write the files back, repair what the new data broke, and
@@ -63,21 +82,6 @@
  * as well is what put `This backup&#039;s tables are named &quot;wp_...&quot;` in front
  * of an agency, so the `phpcs:ignore`s below are deliberate — `Database_Importer`
  * disables the same sniff for its whole file.
- *
- * @package JGMaintenance
- */
-
-namespace JGMaintenance\Restore;
-
-use JGMaintenance\Backup\Cipher;
-use JGMaintenance\Support\Audit_Log;
-use JGMaintenance\Support\Settings_Store;
-use ZipArchive;
-
-defined( 'ABSPATH' ) || exit;
-
-/**
- * Runs a restore from a hub-hosted encrypted backup.
  */
 class Restore_Manager {
 
@@ -106,6 +110,18 @@ class Restore_Manager {
 	const WORK_BLOB    = 'backup.enc';
 	const WORK_ARCHIVE = 'archive.zip';
 	const WORK_SQL     = 'database.sql';
+
+	/**
+	 * Where a decryption paused between ticks keeps its stream state (1.54.0):
+	 * key material, so a file in the working folder and never an option.
+	 */
+	const WORK_DECRYPT_STATE = 'decrypt.json';
+
+	/**
+	 * Ticks in a row whose download broke off before the run gives up on it
+	 * (1.54.0). The bytes that did arrive are kept between them.
+	 */
+	const DOWNLOAD_RETRIES = 3;
 
 	/**
 	 * Headroom required over the measured need before a phase that writes to
@@ -225,7 +241,14 @@ class Restore_Manager {
 			'ciphertext_sha256' => (string) $ciphertext_sha256,
 			'size_bytes'        => (int) $size_bytes,
 			'prefix_mode'       => self::normalize_prefix_mode( $prefix_mode ),
+			// Asked for by the trigger (Support\Safe_Boot::arm()); from here on
+			// the status row carries it, which is what the safe-boot file reads
+			// for every later tick — and what survives the options table swap.
+			'safe_boot'         => class_exists( Safe_Boot::class ) && Safe_Boot::armed(),
 		);
+		if ( class_exists( Safe_Boot::class ) ) {
+			Safe_Boot::disarm();
+		}
 
 		if ( ! Restore_Status::try_start( $job ) ) {
 			// Refused, not failed: something else is already working on this
@@ -252,6 +275,7 @@ class Restore_Manager {
 
 		Restore_Status::log( sprintf( 'Restore started (%s UTC, plugin %s, PHP %s).', gmdate( 'Y-m-d H:i:s' ), defined( 'BULW_VERSION' ) ? BULW_VERSION : '?', PHP_VERSION ) );
 		Restore_Status::log( sprintf( 'Scope %s, files %s, URL rewrite %s, table prefix %s.', $job['scope'], $job['files_mode'], $job['rewrite_urls'] ? 'on' : 'off', $job['prefix_mode'] ) );
+		self::log_safe_boot( $job );
 
 		self::execute();
 	}
@@ -287,7 +311,29 @@ class Restore_Manager {
 
 		Restore_Status::begin_tick( isset( $status['log'] ) && is_array( $status['log'] ) ? $status['log'] : array() );
 		Restore_Status::log( sprintf( 'Resuming at step "%s"%s.', $status['step'], 'watchdog' === $why ? ' (watchdog)' : '' ) );
+		self::log_safe_boot( isset( $status['job'] ) && is_array( $status['job'] ) ? $status['job'] : array() );
 		self::execute();
+	}
+
+	/**
+	 * Say in the run log whether this tick ran without the other plugins.
+	 *
+	 * Asked for and not active is the line worth having: the safe-boot file is
+	 * missing or out of date, and a plugin that fatals on load will end this
+	 * tick the way it ends every other request.
+	 *
+	 * @param array $job The job.
+	 * @return void
+	 */
+	private static function log_safe_boot( array $job ) {
+		if ( empty( $job['safe_boot'] ) || ! class_exists( Safe_Boot::class ) ) {
+			return;
+		}
+		Restore_Status::log(
+			Safe_Boot::active()
+				? 'Safe boot: no plugin but Bulwarden was loaded for this tick.'
+				: 'Safe boot was asked for, but this tick loaded every plugin (the safe-boot file is missing or out of date).'
+		);
 	}
 
 	/**
@@ -324,6 +370,7 @@ class Restore_Manager {
 		} catch ( \Throwable $e ) {
 			self::fail( $job, $e->getMessage() );
 			self::maintenance_mode( false );
+			self::drop_temp_tables();
 			self::cleanup_work_dir();
 			$failed = true;
 		} finally {
@@ -354,40 +401,11 @@ class Restore_Manager {
 	/**
 	 * Ask wp-cron to come straight back for the next tick.
 	 *
-	 * **`spawn_cron()` cannot do this from here, which is the whole reason this
-	 * exists.** Core's first line is
-	 * `if ( defined( 'DOING_CRON' ) || isset( $_GET['doing_wp_cron'] ) ) return false;`
-	 * — and a tick of a restore is by definition running inside `wp-cron.php`,
-	 * so the nudge this method replaces returned false before it looked at
-	 * anything. What actually advanced a paused restore was the 180-second
-	 * watchdog, or a passing visitor, which on the quiet site a restore is
-	 * usually aimed at is nobody: a run made of twenty ninety-second ticks spent
-	 * most of its wall clock waiting to be asked again. `TICK_BUDGET`'s docblock
-	 * has always assumed this worked.
-	 *
-	 * That guard is about *re-entrancy*, not about us: it stops a cron run
-	 * spawning itself for ever. Here the successor is asked for exactly once, by
-	 * a tick that has spent a full budget doing real work and has already saved
-	 * its cursor, so the loop it prevents cannot form — and `acquire_lease()` is
-	 * what stops two ticks overlapping if it somehow did.
-	 *
-	 * **It is also the entire fix for a `DISABLE_WP_CRON` site**, where
-	 * `_wp_cron()` returns before spawning on every request there is, so neither
-	 * visitor traffic nor the hub's own signed polling advances anything and the
-	 * restore moves only when the host's external cron job comes round — if one
-	 * was ever set up. Requesting `wp-cron.php` directly still runs due events
-	 * there, which is exactly what that external job does.
-	 *
-	 * Core's lock rules are kept, with one addition: a `doing_cron` lock that
-	 * predates this tick is *ours* — the `wp-cron.php` run this handler is
-	 * executing inside took it, at its request start — and may be replaced
-	 * whatever its age. Without that the throttle would only ever clear because
-	 * `TICK_BUDGET` (90s) outlasts `WP_CRON_LOCK_TIMEOUT` (60s), and a lab site
-	 * running with `BULW_RESTORE_TICK_BUDGET` set short — the one place
-	 * resumption is exercised on purpose — would fall back to the watchdog after
-	 * every tick. A lock somebody else took *after* this tick began is left
-	 * alone: another cron run is live right now, and a second one racing it is
-	 * neither needed nor polite.
+	 * **`spawn_cron()` cannot do this from here** — its first line returns under
+	 * `DOING_CRON`, and a tick of a restore is by definition running inside
+	 * `wp-cron.php`. `Support\Cron_Kick` carries the whole argument, the lock
+	 * rules and the `DISABLE_WP_CRON` half; the scan's ticks use the same copy
+	 * since 1.37.4. What is the restore's own is below.
 	 *
 	 * **The address comes from `report.destination`, never from `site_url()`**,
 	 * and that is 1.27.2's rule one call site further on: `siteurl` is a row in
@@ -398,56 +416,19 @@ class Restore_Manager {
 	 * persisted before any phase that can pause, so every tick that reaches this
 	 * has one; a status without one is not guessed at, it simply does not kick.
 	 *
-	 * Called after the `finally` above has lifted maintenance mode, or core's
-	 * 503 splash answers the loopback instead of WordPress (the 1.27.3 wedge).
+	 * **A `doing_cron` lock that predates this tick is ours**, measured from
+	 * `Restore_Status::tick_started()`: without that the throttle would only
+	 * clear once `WP_CRON_LOCK_TIMEOUT` (60s) had passed, and every tick of the
+	 * 25-second budget (1.54.0) would fall back to the watchdog.
+	 *
+	 * Called after the `finally` above has lifted maintenance mode, or core's 503
+	 * splash answers the loopback instead of WordPress (the 1.27.3 wedge).
 	 *
 	 * @return bool Whether a successor was asked for. A refusal is not a
 	 *              failure: the watchdog is armed behind this either way.
 	 */
 	private static function kick_cron() {
-		$base = self::recorded_site_url();
-		if ( '' === $base ) {
-			return false;
-		}
-
-		$now  = microtime( true );
-		$lock = (float) get_transient( 'doing_cron' );
-		if ( $lock > $now + 10 * MINUTE_IN_SECONDS ) {
-			$lock = 0; // Core's own guard against a lock written by a skewed clock.
-		}
-
-		$started = Restore_Status::tick_started();
-		$ours    = $started > 0 && $lock <= $started;
-		if ( ! $ours && $lock + WP_CRON_LOCK_TIMEOUT > $now ) {
-			return false;
-		}
-
-		$key = sprintf( '%.22F', $now );
-		set_transient( 'doing_cron', $key );
-
-		$url = add_query_arg( 'doing_wp_cron', $key, $base . '/wp-cron.php' );
-
-		// Filtered exactly as core filters it, and passing the lock we just took
-		// exactly as core passes it: a host that routes its cron requests
-		// somewhere else has this one hook for it, and a request that arrived
-		// without the key would be refused by `wp-cron.php`'s own lock check.
-		$request = apply_filters(
-			'cron_request', // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- core's own cron hook, re-applied here so a host that redirects its cron requests is still obeyed; not a hook this plugin defines.
-			array(
-				'url'  => $url,
-				'key'  => $key,
-				'args' => array(
-					'timeout'   => 0.01,
-					'blocking'  => false,
-					/** This filter is documented in wp-includes/class-wp-http-streams.php */
-					'sslverify' => apply_filters( 'https_local_ssl_verify', false, $url ), // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- core's, for the same reason.
-				),
-			),
-			$key
-		);
-
-		wp_remote_post( $request['url'], $request['args'] );
-		return true;
+		return Cron_Kick::successor( self::recorded_site_url(), Restore_Status::tick_started() );
 	}
 
 	/**
@@ -545,10 +526,14 @@ class Restore_Manager {
 	 * @throws \RuntimeException On any unrecoverable failure.
 	 */
 	private static function phases( array $status, array $job, &$maint ) {
-		$work   = self::work_dir( $status );
-		$enc    = $work . '/' . self::WORK_BLOB;
-		$zip    = $work . '/' . self::WORK_ARCHIVE;
-		$sql    = $work . '/' . self::WORK_SQL;
+		$work = self::work_dir( $status );
+		// work_dir() may have just recorded the directory and its name tag.
+		$named  = Restore_Status::get();
+		$named  = is_array( $named ) ? $named : $status;
+		$enc    = $work . '/' . self::work_file( $named, 'blob' );
+		$zip    = $work . '/' . self::work_file( $named, 'archive' );
+		$sql    = $work . '/' . self::work_file( $named, 'sql' );
+		$id_as  = self::work_file( $named, 'identity' );
 		$report = isset( $status['report'] ) && is_array( $status['report'] ) ? $status['report'] : array();
 		$cursor = isset( $status['cursor'] ) && is_array( $status['cursor'] ) ? $status['cursor'] : array();
 		$step   = isset( $status['step'] ) ? (string) $status['step'] : Restore_Status::STEP_STARTING;
@@ -573,7 +558,7 @@ class Restore_Manager {
 			// backup's, and after that instant there is nothing left to read it
 			// from. Into the working directory rather than an option, because
 			// the swap destroys every option row there is. See `Identity`.
-			if ( ! Identity::capture( $work ) ) {
+			if ( ! Identity::capture( $work, $id_as ) ) {
 				Restore_Status::log( 'Could not record this site\'s own credentials before restoring; if this backup came from another site, the hub may not be able to reach this one afterwards.' );
 			}
 
@@ -605,13 +590,36 @@ class Restore_Manager {
 					'total' => isset( $job['size_bytes'] ) ? (int) $job['size_bytes'] : 0,
 				)
 			);
-			Restore_Status::save_cursor( Restore_Status::STEP_DOWNLOAD, array() );
-			if ( ! is_file( $enc ) || ! filesize( $enc ) ) {
-				Restore_Status::log( 'Downloading the encrypted backup from the hub.' );
-				$error = null;
-				if ( ! Downloader::download( $job['download_url'], $job['download_token'], $enc, $error ) ) {
+			// Resumable since 1.54.0: the bytes on disk are where the next
+			// ranged request starts, and the cursor says when they are all
+			// there (a hub that sent no size leaves nothing else to tell by).
+			$cursor = Restore_Status::STEP_DOWNLOAD === ( $status['step'] ?? '' ) ? $cursor : array();
+			if ( empty( $cursor['complete'] ) ) {
+				if ( ! is_file( $enc ) ) {
+					Restore_Status::log( 'Downloading the encrypted backup from the hub.' );
+				}
+				$error  = null;
+				$result = Downloader::download_step( $job['download_url'], $job['download_token'], $enc, $pause, $error );
+				clearstatcache( true, $enc );
+				$have = is_file( $enc ) ? (int) filesize( $enc ) : 0;
+				if ( Downloader::PAUSED === $result ) {
+					Restore_Status::log( sprintf( 'Downloaded %s so far; continuing in the next round.', size_format( $have ) ) );
+					Restore_Status::save_cursor( Restore_Status::STEP_DOWNLOAD, array( 'retries' => 0 ), array( 'done' => $have ) );
+					return true;
+				}
+				if ( Downloader::RETRY === $result ) {
+					$retries = (int) ( $cursor['retries'] ?? 0 ) + 1;
+					if ( $retries > self::DOWNLOAD_RETRIES ) {
+						throw new \RuntimeException( sprintf( 'The backup could not be downloaded from the hub, so nothing on this site was changed: %s', (string) $error ) ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- reported to the hub, not rendered here; see the file docblock.
+					}
+					Restore_Status::log( sprintf( '%s Trying again (%d of %d).', (string) $error, $retries, self::DOWNLOAD_RETRIES ) );
+					Restore_Status::save_cursor( Restore_Status::STEP_DOWNLOAD, array( 'retries' => $retries ), array( 'done' => $have ) );
+					return true;
+				}
+				if ( Downloader::DONE !== $result ) {
 					throw new \RuntimeException( $error ? $error : 'Could not download the backup from the hub.' ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- reported to the hub, not rendered here; see the file docblock.
 				}
+				Restore_Status::save_cursor( Restore_Status::STEP_DOWNLOAD, array( 'complete' => true ), array( 'done' => $have ) );
 			}
 
 			$verify_error = null;
@@ -646,11 +654,37 @@ class Restore_Manager {
 		// ---- Decrypt --------------------------------------------------------
 		if ( self::before( $step, Restore_Status::STEP_DATABASE ) ) {
 			Restore_Status::begin_step( Restore_Status::STEP_DECRYPT, array( 'unit' => 'bytes' ) );
-			Restore_Status::save_cursor( Restore_Status::STEP_DECRYPT, array() );
-			if ( ! is_file( $zip ) || ! filesize( $zip ) ) {
-				self::require_space( dirname( $zip ), (int) @filesize( $enc ), 'decrypt the backup' ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
-				Restore_Status::log( 'Decrypting the backup.' );
-				Cipher::decrypt_file( $enc, $zip, (string) Settings_Store::get( 'backup.passphrase' ) );
+			// Resumable since 1.54.0. The stream state is key material, so it
+			// is kept in a file in the working folder beside the blob it
+			// decrypts — never in the status option (Cipher::decrypt_start()).
+			$cursor = Restore_Status::STEP_DECRYPT === ( $status['step'] ?? '' ) ? $cursor : array();
+			if ( empty( $cursor['complete'] ) ) {
+				$state_file = $work . '/' . self::work_file( $named, 'decrypt' );
+				$decrypt    = self::read_decrypt_state( $state_file );
+				if ( null === $decrypt ) {
+					// No saved state: start from the beginning, whatever is on
+					// disk (decrypt_step() cuts the archive back to `out`).
+					self::require_space( dirname( $zip ), (int) @filesize( $enc ), 'decrypt the backup' ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+					Restore_Status::log( 'Decrypting the backup.' );
+					$decrypt = Cipher::decrypt_start( $enc, (string) Settings_Store::get( 'backup.passphrase' ) );
+					self::write_decrypt_state( $state_file, $decrypt );
+				}
+				$finished = Cipher::decrypt_step(
+					$enc,
+					$zip,
+					$decrypt,
+					$pause,
+					static function ( array $c ) use ( $state_file ) {
+						self::write_decrypt_state( $state_file, $c );
+						Restore_Status::save_cursor( Restore_Status::STEP_DECRYPT, array( 'in' => (int) $c['in'] ) );
+					}
+				);
+				if ( ! $finished ) {
+					Restore_Status::log( sprintf( 'Decrypted %s so far; continuing in the next round.', size_format( (int) $decrypt['out'] ) ) );
+					return true;
+				}
+				Restore_Status::save_cursor( Restore_Status::STEP_DECRYPT, array( 'complete' => true ) );
+				@unlink( $state_file ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.unlink_unlink
 			}
 
 			$manifest = self::manifest_from_zip( $zip );
@@ -746,12 +780,12 @@ class Restore_Manager {
 					// resume from, no resumption event in the cron array, and
 					// the hub would find a site answering under another site's
 					// key.
-					'on_options_table' => static function () use ( &$report, $work, $log ) {
+					'on_options_table' => static function () use ( &$report, $work, $log, $id_as ) {
 						Restore_Status::after_options_swap();
 						Restore_Status::log( 'Options table swapped in; this restore\'s own state was put back so the next tick can find it.' );
 						$changed = false;
 						if ( ! isset( $report['identity'] ) ) {
-							$report['identity'] = Identity::reapply( $work, $log );
+							$report['identity'] = Identity::reapply( $work, $log, $id_as );
 							$changed            = true;
 						}
 						// `active_plugins` is the backup's from this instant too.
@@ -805,7 +839,7 @@ class Restore_Manager {
 			// (above). This is the backstop for a dump that never named one, or
 			// an import that reached here without the swap firing the callback.
 			if ( ! isset( $report['identity'] ) ) {
-				$report['identity'] = Identity::reapply( $work, $log );
+				$report['identity'] = Identity::reapply( $work, $log, $id_as );
 			}
 			Restore_Status::update( array( 'report' => $report ) );
 
@@ -834,6 +868,15 @@ class Restore_Manager {
 					self::require_space( ABSPATH, self::uncompressed_bytes( $zip ), 'write the restored files' );
 				}
 
+				// Bracketed per tick exactly like the database phase: core and
+				// plugin files are truncated and rewritten in place here, and a
+				// visitor requesting a page mid-write gets a fatal error or a
+				// half-old site. Taken for this tick only and given back the
+				// moment the pass stops (below, and in the tick's `finally`),
+				// because a lock held between ticks stops the cron run that
+				// resumes the restore — the 1.27.3 lesson.
+				$maint = self::maintenance_mode( true );
+
 				$result = File_Restorer::restore(
 					$zip,
 					ABSPATH,
@@ -847,6 +890,12 @@ class Restore_Manager {
 						},
 					)
 				);
+
+				// The pass has stopped, finished or paused: everything below is
+				// option writes, so the lock goes now rather than in `finally`,
+				// which a killed request never reaches.
+				self::maintenance_mode( false );
+				$maint = false;
 
 				$report['files'] = self::files_report( $result );
 				Restore_Status::update( array( 'report' => $report ) );
@@ -1489,11 +1538,49 @@ class Restore_Manager {
 			$zip->close();
 			throw new \RuntimeException( "Backup is missing $member." ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- reported to the hub, not rendered here; see the file docblock.
 		}
-		$out = fopen( $dest, 'wb' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen
-		stream_copy_to_stream( $stream, $out );
+		$stat     = $zip->statName( $member );
+		$expected = is_array( $stat ) && isset( $stat['size'] ) ? (int) $stat['size'] : -1;
+		$out      = fopen( $dest, 'wb' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen
+		$copied   = $out ? stream_copy_to_stream( $stream, $out ) : false;
 		fclose( $stream ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
-		fclose( $out ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+		$closed = $out ? fclose( $out ) : false; // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
 		$zip->close();
+		// A short dump imports as a dump that simply ends early: the last
+		// statement is lost and nothing says so (1.34.0). Measured against
+		// the size the archive declares before a byte of it is imported.
+		if ( false === $copied || ! $closed || ( $expected >= 0 && (int) $copied !== $expected ) ) {
+			@unlink( $dest ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.unlink_unlink
+			throw new \RuntimeException( "Could not write $member in full — the disk is probably full." ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- reported to the hub, not rendered here.
+		}
+	}
+
+	/**
+	 * Read a paused decryption's state, or null when there is none (or it
+	 * cannot be read, which restarts the decryption rather than guessing).
+	 *
+	 * @param string $path State file.
+	 * @return array|null
+	 */
+	private static function read_decrypt_state( $path ) {
+		$raw   = is_file( $path ) ? @file_get_contents( $path ) : false; // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
+		$state = false === $raw ? null : json_decode( $raw, true );
+		return is_array( $state ) && ! empty( $state['state'] ) && isset( $state['in'], $state['out'] ) ? $state : null;
+	}
+
+	/**
+	 * Save a paused decryption's state atomically: a tick killed mid-write
+	 * leaves the previous state, never half of a new one.
+	 *
+	 * @param string $path  State file.
+	 * @param array  $state Cursor from Cipher::decrypt_start()/decrypt_step().
+	 * @throws \RuntimeException When it cannot be written.
+	 */
+	private static function write_decrypt_state( $path, array $state ) {
+		// phpcs:disable WordPress.WP.AlternativeFunctions -- a checkpoint in the restore's own working folder; WP_Filesystem has no atomic rename.
+		if ( false === file_put_contents( $path . '.tmp', wp_json_encode( $state ) ) || ! rename( $path . '.tmp', $path ) ) {
+			throw new \RuntimeException( 'Could not save the decryption\'s progress (out of disk space?).' );
+		}
+		// phpcs:enable WordPress.WP.AlternativeFunctions
 	}
 
 	/**
@@ -1545,9 +1632,67 @@ class Restore_Manager {
 		if ( ! is_dir( $base ) ) {
 			wp_mkdir_p( $base );
 			file_put_contents( $base . '/.htaccess', "Require all denied\nDeny from all\n" ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
-			file_put_contents( $base . '/index.html', '' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
 		}
+		self::seal( $base );
 		return $base;
+	}
+
+	/**
+	 * Refuse the web server a directory, as far as a file can (1.34.0).
+	 *
+	 * `.htaccess` is Apache's; IIS reads `web.config` and ignores it, and nginx
+	 * reads neither — which is why the working files also get names nobody can
+	 * guess (`work_file()`) and why each working directory carries an empty
+	 * `index.html` of its own, so a server with listings on shows nothing.
+	 * Written only when missing, so an operator's own copy is left alone.
+	 *
+	 * @param string $dir Directory to seal.
+	 */
+	private static function seal( $dir ) {
+		// phpcs:disable WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents, WordPress.PHP.NoSilencedErrors.Discouraged
+		if ( ! file_exists( $dir . '/index.html' ) ) {
+			@file_put_contents( $dir . '/index.html', '' );
+		}
+		if ( ! file_exists( $dir . '/web.config' ) ) {
+			@file_put_contents(
+				$dir . '/web.config',
+				"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<configuration>\n  <system.webServer>\n    <authorization>\n      <deny users=\"*\" />\n    </authorization>\n  </system.webServer>\n</configuration>\n"
+			);
+		}
+		// phpcs:enable WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents, WordPress.PHP.NoSilencedErrors.Discouraged
+	}
+
+	/**
+	 * The name of one of this run's working files (1.34.0).
+	 *
+	 * Random per run, like the backup's own (`Backup_Manager`): the blob, the
+	 * archive, the dump and the captured identity used to sit at fixed names,
+	 * so on a server that ignores `.htaccess` the one unknown in their URL was
+	 * the eight characters of the directory. A run that began before this
+	 * carries no tag and keeps the fixed names, so it resumes into its own
+	 * files.
+	 *
+	 * @param array  $status Stored status.
+	 * @param string $kind   blob | archive | sql | identity.
+	 * @return string Basename.
+	 */
+	public static function work_file( array $status, $kind ) {
+		$legacy = array(
+			'blob'     => self::WORK_BLOB,
+			'archive'  => self::WORK_ARCHIVE,
+			'sql'      => self::WORK_SQL,
+			'identity' => Identity::FILE,
+			'decrypt'  => self::WORK_DECRYPT_STATE,
+		);
+		$tag    = isset( $status['work_tag'] ) ? (string) $status['work_tag'] : '';
+		if ( ! isset( $legacy[ $kind ] ) ) {
+			return '';
+		}
+		if ( ! preg_match( '/\A[a-z0-9]{12,40}\z/i', $tag ) ) {
+			return $legacy[ $kind ];
+		}
+		$dot = strrpos( $legacy[ $kind ], '.' );
+		return substr( $legacy[ $kind ], 0, $dot ) . '-' . $tag . substr( $legacy[ $kind ], $dot );
 	}
 
 	/**
@@ -1573,8 +1718,36 @@ class Restore_Manager {
 
 		$work = $base . '/work-' . wp_generate_password( 8, false, false );
 		wp_mkdir_p( $work );
-		Restore_Status::update( array( 'work_dir' => $work ) );
+		self::seal( $work );
+		Restore_Status::update(
+			array(
+				'work_dir' => $work,
+				'work_tag' => strtolower( wp_generate_password( 20, false, false ) ),
+			)
+		);
 		return $work;
+	}
+
+	/**
+	 * Drop the temporary tables this run's import built, if it built any.
+	 *
+	 * The prefix is read from the saved database cursor. Never throws: this
+	 * runs on the way out of a failure, and must not become a second one.
+	 */
+	private static function drop_temp_tables() {
+		try {
+			$status = Restore_Status::get();
+			$cursor = is_array( $status ) && isset( $status['cursor'] ) && is_array( $status['cursor'] ) ? $status['cursor'] : array();
+			$prefix = isset( $cursor['tmp_prefix'] ) ? (string) $cursor['tmp_prefix'] : '';
+			if ( '' !== $prefix ) {
+				$gone = Database_Importer::drop_temp_tables( $prefix );
+				if ( $gone ) {
+					Restore_Status::log( sprintf( 'Dropped %d temporary table(s) the interrupted import had built.', $gone ) );
+				}
+			}
+		} catch ( \Throwable $e ) {
+			Restore_Status::log( 'Could not drop the temporary tables: ' . $e->getMessage() );
+		}
 	}
 
 	/**
@@ -1593,6 +1766,17 @@ class Restore_Manager {
 				self::delete_dir( $path );
 				Restore_Status::log( 'Removed a leftover working directory from a run that did not finish: ' . $entry );
 			}
+		}
+
+		// The database half of the same argument: a run that died mid-import
+		// left its temporary tables behind, and nothing else is running.
+		try {
+			$gone = Database_Importer::drop_temp_tables();
+			if ( $gone ) {
+				Restore_Status::log( sprintf( 'Dropped %d temporary table(s) left by a restore that did not finish.', $gone ) );
+			}
+		} catch ( \Throwable $e ) {
+			Restore_Status::log( 'Could not drop leftover temporary tables: ' . $e->getMessage() );
 		}
 	}
 

@@ -80,9 +80,17 @@ class Scan_Store {
 	 * Write the in-progress run state.
 	 *
 	 * @param array $state Run state.
+	 * @throws \RuntimeException When the database refused the write.
 	 */
 	public static function save_state( array $state ) {
-		update_option( self::STATE_OPTION, $state, false );
+		// `update_option()` answers false both for "nothing changed" and for
+		// "the write failed" — a packet too large, a table that is read-only
+		// — so a false is only believed once the stored copy disagrees. A
+		// state that silently did not save made the next tick resume from an
+		// older one, or start over, with nothing saying so (1.34.0).
+		if ( ! update_option( self::STATE_OPTION, $state, false ) && get_option( self::STATE_OPTION ) !== $state ) {
+			throw new \RuntimeException( 'The scan could not save its progress on the site, so it was stopped.' );
+		}
 	}
 
 	/**

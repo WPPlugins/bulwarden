@@ -64,6 +64,8 @@ class Backup_Status {
 	 * @return bool True if the lock was acquired.
 	 */
 	public static function try_start( $backup_id, $upload_url = '', $token = '' ) {
+		self::$cancel_seen = null;
+
 		// A restore holds the same conceptual lock: "this site is busy with its
 		// own data". A backup taken while one is in flight dumps a half-restored
 		// database, encrypts it, uploads it, and the hub stores it as a good
@@ -89,7 +91,7 @@ class Backup_Status {
 			'token'            => (string) $token,
 		);
 
-		// add_option() is a no-op (returns false) when the row already exists —
+		// add_option() is a no-op (returns false) when the row already exists --
 		// the same atomic "insert if absent" trick WP core relies on elsewhere
 		// as a poor-man's mutex, since two competing requests can't both win it.
 		if ( add_option( self::OPTION, $status, '', false ) ) {
@@ -117,7 +119,7 @@ class Backup_Status {
 	 * @param array $fields Fields to overwrite.
 	 */
 	public static function update( array $fields ) {
-		$status = self::get();
+		$status = self::get_fresh();
 		if ( null === $status || in_array( $status['step'], self::TERMINAL_STEPS, true ) ) {
 			return;
 		}
@@ -182,6 +184,7 @@ class Backup_Status {
 	 * the only sign of cancellation being the admin's own cleanup.
 	 */
 	public static function request_cancel() {
+		self::$cancel_seen = null;
 		self::update( array( 'cancel_requested' => true ) );
 	}
 
@@ -191,9 +194,31 @@ class Backup_Status {
 	 * @return bool
 	 */
 	public static function is_cancel_requested() {
-		$status = self::get();
-		return is_array( $status ) && ! empty( $status['cancel_requested'] );
+		// Read fresh (see get_fresh()), at most once a second: this runs from
+		// every progress callback, and a cancel noticed a second late costs
+		// nothing.
+		$now = microtime( true );
+		if ( null === self::$cancel_seen || $now - self::$cancel_checked_at >= 1.0 ) {
+			$status                  = self::get_fresh();
+			self::$cancel_seen       = is_array( $status ) && ! empty( $status['cancel_requested'] );
+			self::$cancel_checked_at = $now;
+		}
+		return self::$cancel_seen;
 	}
+
+	/**
+	 * Last answer of is_cancel_requested(), and when it was read.
+	 *
+	 * @var bool|null
+	 */
+	private static $cancel_seen = null;
+
+	/**
+	 * When is_cancel_requested() last read the database (microtime()).
+	 *
+	 * @var float
+	 */
+	private static $cancel_checked_at = 0.0;
 
 	/**
 	 * The current (or most recently finished) status, or null if no backup has
@@ -210,6 +235,27 @@ class Backup_Status {
 	}
 
 	/**
+	 * The status as the database holds it now, not as this request first read
+	 * it (1.66.0).
+	 *
+	 * WordPress caches an option for the rest of the request after the first
+	 * read, and a backup tick lives for up to TICK_BUDGET inside one wp-cron
+	 * request. Read from that cache, a tick never saw the admin's cancel flag
+	 * until its next request, and a checkpoint it wrote afterwards could put a
+	 * non-terminal step back over the status the cancel had just closed. Every
+	 * write, every "is a backup running?" and the cancel check read it fresh.
+	 *
+	 * @return array|null
+	 */
+	public static function get_fresh() {
+		if ( function_exists( 'wp_cache_delete' ) ) {
+			wp_cache_delete( self::OPTION, 'options' );
+			wp_cache_delete( 'notoptions', 'options' );
+		}
+		return self::get();
+	}
+
+	/**
 	 * The current/last status with internal-only fields stripped, safe to
 	 * hand to the hub (`GET /jgm/v1/backup`) or the admin's browser (AJAX
 	 * polling) — neither needs the upload bearer token or the server's
@@ -222,7 +268,7 @@ class Backup_Status {
 		if ( null === $status ) {
 			return null;
 		}
-		unset( $status['upload_url'], $status['token'], $status['work_dir'], $status['cancel_requested'] );
+		unset( $status['upload_url'], $status['token'], $status['work_dir'], $status['cancel_requested'], $status['run_id'], $status['tick_mark'] );
 		return $status;
 	}
 
@@ -233,7 +279,7 @@ class Backup_Status {
 	 * @return bool
 	 */
 	public static function is_running() {
-		$status = self::get();
+		$status = self::get_fresh();
 		if ( null === $status || in_array( $status['step'], self::TERMINAL_STEPS, true ) ) {
 			return false;
 		}

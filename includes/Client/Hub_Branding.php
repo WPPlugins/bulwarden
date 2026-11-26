@@ -56,6 +56,15 @@ class Hub_Branding {
 			'support_card_enabled'   => true,
 			'contact_button_enabled' => true,
 			'help_button_enabled'    => true,
+			// What a site does about new plugins: `off`, `scan` (switch an
+			// unrecognised arrival off, let the scan judge it, turn it back on if
+			// clean), `approve` (switch it off until the agency approves it) or
+			// `lock` (no new plugins at all — block installation and activation
+			// outright; see Support\Plugin_Lock). **Unlike the support switches,
+			// an absent value means `off`, not on**: this one *acts* — it
+			// deactivates or blocks a plugin an administrator may have installed
+			// on purpose — so it does nothing until an agency has chosen it.
+			'hold_new_plugins'       => 'off',
 		);
 	}
 
@@ -100,6 +109,9 @@ class Hub_Branding {
 			'support_card_enabled'   => self::sanitize_bool( $input, 'support_card_enabled' ),
 			'contact_button_enabled' => self::sanitize_bool( $input, 'contact_button_enabled' ),
 			'help_button_enabled'    => self::sanitize_bool( $input, 'help_button_enabled' ),
+			// Whitelisted, and anything unrecognised (or absent) becomes `off` —
+			// the safe direction for a setting that deactivates a plugin.
+			'hold_new_plugins'       => self::sanitize_hold_mode( $input ),
 		);
 
 		// No expiry: branding persists until the hub pushes a new value.
@@ -167,6 +179,17 @@ class Hub_Branding {
 			return true;
 		}
 		return (bool) rest_sanitize_boolean( $input[ $key ] );
+	}
+
+	/**
+	 * The new-plugin hold mode, whitelisted. Absent or unrecognised is `off`.
+	 *
+	 * @param array $input Raw branding payload.
+	 * @return string One of off|scan|approve.
+	 */
+	private static function sanitize_hold_mode( array $input ) {
+		$value = isset( $input['hold_new_plugins'] ) ? (string) $input['hold_new_plugins'] : 'off';
+		return in_array( $value, array( 'scan', 'approve', 'lock' ), true ) ? $value : 'off';
 	}
 
 	/**

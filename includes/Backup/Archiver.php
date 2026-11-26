@@ -120,7 +120,7 @@ class Archiver {
 	 * @param string        $root        Site root to archive.
 	 * @param array         $skip_dirs   Absolute directory paths to exclude.
 	 * @param callable|null $on_progress Cumulative-bytes progress callback.
-	 * @return array Structured skip report — see build().
+	 * @return array Structured skip report -- see build().
 	 * @throws \RuntimeException If the dump cannot be read back into the archive,
 	 *                           or the finished archive fails verification.
 	 * @throws \Throwable Re-thrown after releasing the handle (notably
@@ -184,6 +184,195 @@ class Archiver {
 			'symlinked_files' => $pruned['symlinked_files'],
 			'unreadable_dirs' => $pruned['unreadable'],
 		);
+	}
+
+	/**
+	 * Seconds between checkpoints while a resumable build is adding files.
+	 * Bounds the work a request killed between two of them loses.
+	 */
+	const CHECKPOINT_SECONDS = 2;
+
+	/**
+	 * Whether the archive can be built across several requests (1.53.0).
+	 * Only the streaming writer can be reopened; ZipArchive rewrites the whole
+	 * archive and is built in one go, as before.
+	 *
+	 * @return bool
+	 */
+	public static function is_resumable() {
+		return Zip_Stream_Writer::is_supported();
+	}
+
+	/**
+	 * Walk the site once and write every file to archive into a list on disk,
+	 * so a build that spans several requests works through a fixed list
+	 * instead of a directory iterator that cannot be resumed.
+	 *
+	 * One line per file: `<size>\t<base64 of the absolute path>`. Base64,
+	 * because a file name is any bytes the filesystem allows, and JSON refuses
+	 * the ones that are not UTF-8.
+	 *
+	 * @param string $root      Site root to archive.
+	 * @param array  $skip_dirs Absolute directory paths to exclude.
+	 * @param string $list_path Where to write the list.
+	 * @return array{files:int,bytes:int,symlinked_dirs:array,symlinked_files:array,unreadable_dirs:array}
+	 * @throws \RuntimeException If the list cannot be written.
+	 */
+	public static function list_files( $root, array $skip_dirs, $list_path ) {
+		$pruned = array(
+			'symlinked'       => array(),
+			'symlinked_files' => array(),
+			'unreadable'      => array(),
+		);
+		$out    = fopen( $list_path, 'wb' ); // phpcs:ignore WordPress.WP.AlternativeFunctions -- streams the backup's file list line by line; WP_Filesystem has no handle API (see phpcs.xml.dist on includes/Backup).
+		if ( ! $out ) {
+			throw new \RuntimeException( 'Cannot write the list of files to back up.' );
+		}
+		$files = 0;
+		$bytes = 0;
+		try {
+			foreach ( self::files( $root, $skip_dirs, $pruned ) as $file ) {
+				$line = $file['size'] . "\t" . base64_encode( $file['path'] ) . "\n";
+				if ( fwrite( $out, $line ) !== strlen( $line ) ) { // phpcs:ignore WordPress.WP.AlternativeFunctions -- streams the backup's file list line by line; WP_Filesystem has no handle API (see phpcs.xml.dist on includes/Backup).
+					throw new \RuntimeException( 'Write error while listing the files to back up (out of disk space?).' );
+				}
+				++$files;
+				$bytes += $file['size'];
+			}
+		} finally {
+			fclose( $out ); // phpcs:ignore WordPress.WP.AlternativeFunctions -- see the fopen() above.
+		}
+
+		return array(
+			'files'           => $files,
+			'bytes'           => $bytes,
+			'symlinked_dirs'  => $pruned['symlinked'],
+			'symlinked_files' => $pruned['symlinked_files'],
+			'unreadable_dirs' => $pruned['unreadable'],
+		);
+	}
+
+	/**
+	 * Add files from the list to the archive until it is finished or
+	 * `$should_pause` says to stop (1.53.0).
+	 *
+	 * The first call writes `manifest.json` and `database.sql`; every call
+	 * after that reopens the archive at the last checkpoint in `$cursor` and
+	 * goes on from the list position stored with it. `$checkpoint` is called
+	 * with the cursor every CHECKPOINT_SECONDS and before pausing; the caller
+	 * stores it, and a request killed in between redoes only the files since
+	 * the last one (the writer cuts the archive back to it).
+	 *
+	 * A single file is never split: one larger than a request can compress is
+	 * the caller's to detect (it never checkpoints past it).
+	 *
+	 * @param array         $paths        Keys `zip`, `central`, `list`, `sql`.
+	 * @param array         $manifest     Manifest data (written on the first call).
+	 * @param string        $root         Site root the list's paths are under.
+	 * @param array         $cursor       By reference: `zip` (writer checkpoint),
+	 *                                    `list_pos`, `bytes_done`, `skipped`,
+	 *                                    `truncated`. Empty on the first call.
+	 * @param callable      $should_pause Returns true when the request must stop.
+	 * @param callable|null $checkpoint   Receives the cursor to store.
+	 * @param callable|null $on_progress  Cumulative source bytes archived.
+	 * @return bool True once the archive is finished and verified.
+	 * @throws \RuntimeException On failure.
+	 * @throws \Throwable Re-thrown after releasing the handles.
+	 */
+	public static function build_step( array $paths, array $manifest, $root, array &$cursor, callable $should_pause, ?callable $checkpoint = null, ?callable $on_progress = null ) {
+		$root    = rtrim( wp_normalize_path( $root ), '/' );
+		$cursor += array(
+			'zip'        => array(),
+			'list_pos'   => 0,
+			'bytes_done' => 0,
+			'skipped'    => array(),
+			'truncated'  => array(),
+		);
+
+		$save = static function ( Zip_Stream_Writer $writer, $list_handle ) use ( &$cursor, $checkpoint ) {
+			$cursor['zip']      = $writer->checkpoint();
+			$cursor['list_pos'] = (int) ftell( $list_handle );
+			if ( null !== $checkpoint ) {
+				$checkpoint( $cursor );
+			}
+		};
+
+		if ( empty( $cursor['zip'] ) ) {
+			$writer = new Zip_Stream_Writer( $paths['zip'], $paths['central'] );
+			try {
+				$writer->add_string( 'manifest.json', wp_json_encode( $manifest ) );
+				if ( ! $writer->add_file( 'database.sql', $paths['sql'] ) ) {
+					throw new \RuntimeException( 'The database dump could not be read back for archiving.' );
+				}
+			} catch ( \Throwable $e ) {
+				$writer->abort();
+				throw $e;
+			}
+		} else {
+			$writer = Zip_Stream_Writer::resume( $paths['zip'], $paths['central'], $cursor['zip'] );
+		}
+
+		$list = fopen( $paths['list'], 'rb' ); // phpcs:ignore WordPress.WP.AlternativeFunctions -- reads the backup's file list line by line; WP_Filesystem has no handle API (see phpcs.xml.dist on includes/Backup).
+		if ( ! $list || -1 === fseek( $list, (int) $cursor['list_pos'] ) ) {
+			$writer->abort();
+			throw new \RuntimeException( 'Cannot read the list of files to back up.' );
+		}
+
+		$tick = null === $on_progress ? null : static function ( $chunk_bytes ) use ( &$cursor, $on_progress ) {
+			$cursor['bytes_done'] += $chunk_bytes;
+			$on_progress( $cursor['bytes_done'] );
+		};
+
+		try {
+			$save( $writer, $list );
+			$saved_at = microtime( true );
+
+			while ( true ) {
+				if ( $should_pause() ) {
+					$save( $writer, $list );
+					$writer->abort();
+					return false;
+				}
+
+				$line = fgets( $list );
+				if ( false === $line ) {
+					break;
+				}
+				$parts = explode( "\t", rtrim( $line, "\n" ), 2 );
+				$path  = 2 === count( $parts ) ? base64_decode( $parts[1], true ) : false;
+				if ( false === $path || '' === $path ) {
+					throw new \RuntimeException( 'The list of files to back up is damaged.' );
+				}
+				$size  = (int) $parts[0];
+				$entry = 'files/' . ltrim( substr( $path, strlen( $root ) ), '/' );
+
+				$file_truncated = false;
+				if ( ! $writer->add_file( $entry, $path, $tick, $file_truncated ) ) {
+					$cursor['skipped'][] = $path;
+				} elseif ( $file_truncated ) {
+					$cursor['truncated'][] = $path;
+				}
+				if ( null === $tick ) {
+					$cursor['bytes_done'] += $size;
+				}
+
+				if ( microtime( true ) - $saved_at >= self::CHECKPOINT_SECONDS ) {
+					$save( $writer, $list );
+					$saved_at = microtime( true );
+				}
+			}
+
+			$writer->finish();
+			self::verify( $paths['zip'], $writer->entry_count(), $writer->bytes_written() );
+		} catch ( \Throwable $e ) {
+			$writer->abort();
+			throw $e;
+		} finally {
+			fclose( $list ); // phpcs:ignore WordPress.WP.AlternativeFunctions -- see the fopen() above.
+		}
+
+		Backup_Log::add( sprintf( 'Archive finished: %d entries, %s written (source bytes read: %s)', $writer->entry_count(), size_format( $writer->bytes_written() ), size_format( $cursor['bytes_done'] ) ) );
+		return true;
 	}
 
 	/**
@@ -256,7 +445,7 @@ class Archiver {
 	 * @param string        $root        Site root to archive.
 	 * @param array         $skip_dirs   Absolute directory paths to exclude.
 	 * @param callable|null $on_progress Cumulative-bytes progress callback.
-	 * @return array Structured skip report — see build(). 'truncated' is always
+	 * @return array Structured skip report -- see build(). 'truncated' is always
 	 *               empty here: ZipArchive reads sources itself at close().
 	 * @throws \RuntimeException On failure.
 	 */

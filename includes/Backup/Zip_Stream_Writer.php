@@ -177,6 +177,21 @@ class Zip_Stream_Writer {
 	private $closed = false;
 
 	/**
+	 * Handle the central directory records are appended to instead of memory,
+	 * when the archive is built across several requests (see resume()).
+	 *
+	 * @var resource|null
+	 */
+	private $central_handle = null;
+
+	/**
+	 * Bytes of central directory records written to $central_handle.
+	 *
+	 * @var int
+	 */
+	private $central_bytes = 0;
+
+	/**
 	 * Whether the runtime can write archives this way.
 	 *
 	 * Deliberately lighter than ZipArchive's requirement: zlib's streaming
@@ -200,10 +215,17 @@ class Zip_Stream_Writer {
 	/**
 	 * Open the archive for writing, truncating anything already there.
 	 *
-	 * @param string $path Output path.
+	 * @param string|null $path         Output path (null only from resume()).
+	 * @param string|null $central_path Where to append the central directory
+	 *                                  records instead of keeping them in
+	 *                                  memory; required for an archive that
+	 *                                  is built across several requests.
 	 * @throws \RuntimeException If the path cannot be opened.
 	 */
-	public function __construct( $path ) {
+	public function __construct( $path, $central_path = null ) {
+		if ( null === $path ) {
+			return; // resume() opens the files itself.
+		}
 		// 'w+b' rather than 'wb': back-patching each local header needs the
 		// handle to seek backwards and write.
 		$handle = fopen( $path, 'w+b' );
@@ -211,6 +233,84 @@ class Zip_Stream_Writer {
 			throw new \RuntimeException( 'Cannot create backup archive.' );
 		}
 		$this->handle = $handle;
+
+		if ( null !== $central_path ) {
+			$this->open_central( $central_path, 0 );
+		}
+	}
+
+	/**
+	 * Reopen an archive a previous request was building, at its last checkpoint.
+	 *
+	 * Everything past the checkpoint is cut off: an entry the dying request
+	 * was half-way through, or one it finished after its last checkpoint, is
+	 * written again by the caller, which resumes its file list at the same
+	 * point. Both files are truncated, so the archive and its central
+	 * directory always describe the same entries.
+	 *
+	 * @param string $path         Archive path.
+	 * @param string $central_path Central directory sink path.
+	 * @param array  $checkpoint   What checkpoint() returned: offset, count, central.
+	 * @return self
+	 * @throws \RuntimeException If either file is missing or shorter than the checkpoint.
+	 */
+	public static function resume( $path, $central_path, array $checkpoint ) {
+		$offset  = (int) ( $checkpoint['offset'] ?? 0 );
+		$central = (int) ( $checkpoint['central'] ?? 0 );
+
+		clearstatcache( true, $path );
+		clearstatcache( true, $central_path );
+		if ( ! is_file( $path ) || filesize( $path ) < $offset || ! is_file( $central_path ) || filesize( $central_path ) < $central ) {
+			throw new \RuntimeException( 'The partly built backup archive is missing or shorter than its last checkpoint.' );
+		}
+
+		$writer = new self( null );
+		$handle = fopen( $path, 'c+b' );
+		if ( ! $handle || ! ftruncate( $handle, $offset ) || -1 === fseek( $handle, $offset ) ) {
+			throw new \RuntimeException( 'Cannot reopen the partly built backup archive.' );
+		}
+		$writer->handle = $handle;
+		$writer->offset = $offset;
+		$writer->count  = (int) ( $checkpoint['count'] ?? 0 );
+		$writer->open_central( $central_path, $central );
+
+		return $writer;
+	}
+
+	/**
+	 * Flush both files and describe the archive as it now stands on disk, for
+	 * resume().
+	 *
+	 * @return array{offset:int,count:int,central:int}
+	 */
+	public function checkpoint() {
+		if ( is_resource( $this->handle ) ) {
+			fflush( $this->handle );
+		}
+		if ( is_resource( $this->central_handle ) ) {
+			fflush( $this->central_handle );
+		}
+		return array(
+			'offset'  => $this->offset,
+			'count'   => $this->count,
+			'central' => $this->central_bytes,
+		);
+	}
+
+	/**
+	 * Open the central directory sink, truncated to $length.
+	 *
+	 * @param string $central_path Sink path.
+	 * @param int    $length       Bytes to keep.
+	 * @throws \RuntimeException If it cannot be opened.
+	 */
+	private function open_central( $central_path, $length ) {
+		$handle = fopen( $central_path, 'c+b' );
+		if ( ! $handle || ! ftruncate( $handle, $length ) || -1 === fseek( $handle, $length ) ) {
+			throw new \RuntimeException( 'Cannot open the archive\'s central directory file.' );
+		}
+		$this->central_handle = $handle;
+		$this->central_bytes  = (int) $length;
 	}
 
 	/**
@@ -360,6 +460,9 @@ class Zip_Stream_Writer {
 		}
 
 		$cd_offset = $this->offset;
+		if ( is_resource( $this->central_handle ) ) {
+			$this->copy_central();
+		}
 		foreach ( $this->central as $record ) {
 			$this->write( $record );
 		}
@@ -424,9 +527,33 @@ class Zip_Stream_Writer {
 		if ( ! $this->closed && is_resource( $this->handle ) ) {
 			fclose( $this->handle );
 		}
-		$this->closed  = true;
-		$this->handle  = null;
-		$this->central = array();
+		if ( is_resource( $this->central_handle ) ) {
+			fclose( $this->central_handle );
+		}
+		$this->closed         = true;
+		$this->handle         = null;
+		$this->central_handle = null;
+		$this->central        = array();
+	}
+
+	/**
+	 * Append the central directory records kept on disk to the archive.
+	 *
+	 * @throws \RuntimeException On read or write failure.
+	 */
+	private function copy_central() {
+		if ( -1 === fseek( $this->central_handle, 0 ) ) {
+			throw new \RuntimeException( 'Cannot read the archive\'s central directory file.' );
+		}
+		$left = $this->central_bytes;
+		while ( $left > 0 ) {
+			$block = fread( $this->central_handle, (int) min( self::READ_CHUNK, $left ) );
+			if ( false === $block || '' === $block ) {
+				throw new \RuntimeException( 'The archive\'s central directory file ended early.' );
+			}
+			$left -= strlen( $block );
+			$this->write( $block );
+		}
 	}
 
 	/**
@@ -553,6 +680,8 @@ class Zip_Stream_Writer {
 	 *                              consistency check among them — reject the
 	 *                              archive outright if they disagree.
 	 * @param int    $method        Compression method; must match the local header.
+	 * @throws \RuntimeException When the record cannot be written to the central
+	 *                           directory file (a full disk).
 	 */
 	private function add_central_record( $name, $mtime, $crc, $csize, $usize, $header_offset, $local_zip64 = false, $method = self::METHOD_DEFLATE ) {
 		$need_sizes  = $local_zip64 || $usize >= self::MAX_UINT32 || $csize >= self::MAX_UINT32;
@@ -575,7 +704,7 @@ class Zip_Stream_Writer {
 		$values .= $need_offset ? pack( 'P', $header_offset ) : '';
 		$extra   = '' === $values ? '' : pack( 'vv', self::ZIP64_EXTRA_HEADER, strlen( $values ) ) . $values;
 
-		$this->central[] = pack(
+		$record = pack(
 			'VvvvvvvVVVvvvvvVV',
 			self::SIG_CENTRAL,
 			self::VERSION_MADE_BY,
@@ -595,6 +724,15 @@ class Zip_Stream_Writer {
 			self::EXTERNAL_ATTR_FILE,
 			$need_offset ? self::MAX_UINT32 : $header_offset
 		) . $name . $extra;
+
+		if ( is_resource( $this->central_handle ) ) {
+			if ( fwrite( $this->central_handle, $record ) !== strlen( $record ) ) {
+				throw new \RuntimeException( 'Write error while building the backup archive (out of disk space?).' );
+			}
+			$this->central_bytes += strlen( $record );
+		} else {
+			$this->central[] = $record;
+		}
 
 		++$this->count;
 	}

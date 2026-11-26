@@ -1,5 +1,17 @@
 <?php
 /**
+ * Records where every byte of one page came from.
+ *
+ * @package JGMaintenance
+ */
+
+namespace JGMaintenance\Trace;
+
+defined( 'ABSPATH' ) || exit;
+
+/**
+ * Records where every byte of one page came from.
+ *
  * Byte-level attribution of one of this site's own front-end pages: which file
  * echoed which part of the HTML a visitor receives.
  *
@@ -59,16 +71,6 @@
  * scripts land in. That matters more than it sounds: the preconnect is the tag
  * the webfont scan flags under the LG München ruling, and "which plugin adds
  * it" was the one question this feature existed to answer and could not.
- *
- * @package JGMaintenance
- */
-
-namespace JGMaintenance\Trace;
-
-defined( 'ABSPATH' ) || exit;
-
-/**
- * Records where every byte of one page came from.
  */
 class Tracer {
 

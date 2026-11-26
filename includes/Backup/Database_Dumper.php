@@ -199,8 +199,29 @@ class Database_Dumper {
 			throw new \RuntimeException( 'The database reported no tables at all — refusing to write an empty dump.' );
 		}
 
+		// A restore's temporary tables (`bw??????_…`, see Database_Importer)
+		// are never part of a backup: they are a half-built second copy of the
+		// site that an interrupted restore left behind (1.34.0). Skipped only
+		// when the site's own prefix has a different shape, so a site whose
+		// tables really are named like that still backs them up.
+		$own_is_temp = (bool) preg_match( '/\Abw[a-z0-9]{6}_/', strtolower( (string) $wpdb->prefix ) );
+
+		// The site activity log (1.60.0, `Support\Activity_Log`) is never part
+		// of a backup either: it is a record of what happened, not state to
+		// restore. Left out whole, the importer never touches it, so a restore
+		// neither brings back old events nor makes the table hand out ids the
+		// hub has already read. Named as a literal so this file never needs a
+		// class an interrupted update may lack.
+		$activity = '/\A' . preg_quote( strtolower( (string) ( isset( $wpdb->base_prefix ) ? $wpdb->base_prefix : $wpdb->prefix ) ), '/' ) . '([0-9]+_)?bulw_activity\z/';
+
 		$entries = array();
 		foreach ( $rows as $row ) {
+			if ( ! $own_is_temp && preg_match( '/\Abw[a-z0-9]{6}_/', strtolower( (string) $row[0] ) ) ) {
+				continue;
+			}
+			if ( preg_match( $activity, strtolower( (string) $row[0] ) ) ) {
+				continue;
+			}
 			$entries[] = array(
 				'name'    => (string) $row[0],
 				'is_view' => isset( $row[1] ) && 'VIEW' === strtoupper( (string) $row[1] ),
@@ -598,6 +619,22 @@ class Database_Dumper {
 	 * remembers), so what this exclusion buys is that a **stale** row cannot
 	 * take its place in the window between the two.
 	 *
+	 * `bulw_backup_pending` (1.66.0) is the third run row: a trigger not yet
+	 * started, with its single-use upload token. A restored site must not
+	 * queue a backup the hub gave up on long ago (`Backup_Manager::rearm_pending()`).
+	 *
+	 * `bulw_maintenance_mode` (1.59.0) is the same kind of fact about *now*:
+	 * whether visitors are being shown the maintenance page. A backup taken
+	 * while it was on must not bring it back on a site restored or copied
+	 * from it weeks later. A restore carries the live row across the swap
+	 * instead (`Restore\Identity`). Named as a literal so this file never
+	 * needs a class an interrupted update may lack.
+	 *
+	 * `bulw_activity_epoch` and `bulw_activity_failed_logins` (1.60.0) belong
+	 * to the activity log, which backups leave out whole (`list_tables()`):
+	 * the epoch describes the live table and is carried across a restore by
+	 * `Restore\Identity`; the failed sign-in counts simply start again.
+	 *
 	 * Note what is deliberately *not* excluded: `bulw_settings`. It has to exist
 	 * after a restore or the site is left unpaired with no credentials at all,
 	 * which is worse than the problem. The five keys inside it that must not
@@ -611,7 +648,7 @@ class Database_Dumper {
 
 		if ( $table === $wpdb->options ) {
 			// Backslash-escaped underscores: literal matches, not LIKE wildcards.
-			return "`option_name` NOT IN ('" . Backup_Status::OPTION . "', '" . \JGMaintenance\Restore\Restore_Status::OPTION . "')"
+			return "`option_name` NOT IN ('" . Backup_Status::OPTION . "', '" . \JGMaintenance\Restore\Restore_Status::OPTION . "', 'bulw_backup_pending', 'bulw_maintenance_mode', 'bulw_activity_epoch', 'bulw_activity_failed_logins')"
 				. " AND `option_name` NOT LIKE '\\_site\\_transient\\_update\\_%'";
 		}
 		return '';

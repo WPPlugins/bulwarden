@@ -73,6 +73,25 @@ class Backup_Log {
 	}
 
 	/**
+	 * Carry on a run's log in a later request (1.53.0): adopt the lines the
+	 * earlier ticks stored, and keep measuring elapsed time from the run's
+	 * start rather than this request's.
+	 *
+	 * @param array $lines      Lines from the stored status.
+	 * @param int   $started_at Unix time the run started.
+	 */
+	public static function resume( array $lines, $started_at ) {
+		self::$lines      = array();
+		self::$bytes      = 0;
+		self::$dropped    = 0;
+		self::$started_at = $started_at > 0 ? (float) $started_at : microtime( true );
+		foreach ( $lines as $line ) {
+			self::$lines[] = (string) $line;
+			self::$bytes  += strlen( (string) $line );
+		}
+	}
+
+	/**
 	 * Append a line, prefixed with seconds elapsed since start().
 	 *
 	 * Never throws — logging must not be able to break the backup it describes.

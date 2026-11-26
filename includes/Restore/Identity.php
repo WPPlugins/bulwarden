@@ -1,5 +1,21 @@
 <?php
 /**
+ * Captures and re-applies the settings a restore must not carry away.
+ *
+ * @package JGMaintenance
+ */
+
+namespace JGMaintenance\Restore;
+
+use JGMaintenance\Support\Activity_Log;
+use JGMaintenance\Support\Maintenance_Mode;
+use JGMaintenance\Support\Settings_Store;
+
+defined( 'ABSPATH' ) || exit;
+
+/**
+ * Captures and re-applies the settings a restore must not carry away.
+ *
  * Carries this installation's own identity across a restore.
  *
  * A restore replaces the options table, and `bulw_settings` is a row in it like
@@ -44,18 +60,6 @@
  * configuration and findings, and a restore is entitled to bring its own. The
  * line is drawn at what makes this site *reachable* and its backups
  * *readable* — nothing else.
- *
- * @package JGMaintenance
- */
-
-namespace JGMaintenance\Restore;
-
-use JGMaintenance\Support\Settings_Store;
-
-defined( 'ABSPATH' ) || exit;
-
-/**
- * Captures and re-applies the settings a restore must not carry away.
  */
 class Identity {
 
@@ -94,9 +98,10 @@ class Identity {
 	 * instead — as "we could not do this", never as "there was nothing to do".
 	 *
 	 * @param string $work_dir The restore's working directory.
+	 * @param string $file     File name within it (random per run since 1.34.0).
 	 * @return bool Whether the values were written.
 	 */
-	public static function capture( $work_dir ) {
+	public static function capture( $work_dir, $file = self::FILE ) {
 		$values = array();
 		foreach ( self::paths() as $path ) {
 			$values[ $path ] = Settings_Store::get( $path );
@@ -107,8 +112,25 @@ class Identity {
 			return false;
 		}
 
-		$path = rtrim( (string) $work_dir, '/\\' ) . '/' . self::FILE;
-		return false !== @file_put_contents( $path, $json ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- the restore's own working directory, written and read by the same process across its ticks; WP_Filesystem asks for credentials this wp-cron run does not have, and the whole package (Downloader, File_Restorer, Database_Importer) works the same way. Silenced because an unwritable work dir is reported at the other end, not thrown here.
+		$path    = rtrim( (string) $work_dir, '/\\' ) . '/' . self::name( $file );
+		$written = false !== @file_put_contents( $path, $json ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- the restore's own working directory, written and read by the same process across its ticks; WP_Filesystem asks for credentials this wp-cron run does not have, and the whole package (Downloader, File_Restorer, Database_Importer) works the same way. Silenced because an unwritable work dir is reported at the other end, not thrown here.
+		if ( $written ) {
+			// Two of the five values are secrets; nobody but this process has
+			// any business reading them while the file exists.
+			@chmod( $path, 0600 ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.file_system_operations_chmod
+		}
+		return $written;
+	}
+
+	/**
+	 * A safe basename for the capture file.
+	 *
+	 * @param string $file Requested name.
+	 * @return string
+	 */
+	private static function name( $file ) {
+		$file = basename( (string) $file );
+		return preg_match( '/\A[A-Za-z0-9._-]{1,80}\z/', $file ) ? $file : self::FILE;
 	}
 
 	/**
@@ -125,11 +147,17 @@ class Identity {
 	 * one, undoing the restore's own settings under the guise of protecting
 	 * five keys.
 	 *
+	 * The capture is deleted the moment it has been put back (1.34.0): it holds
+	 * this site's secret and passphrase in plain text, and nothing needs it
+	 * after this — the importer announces the swap once, and the report saved
+	 * right after says it was done.
+	 *
 	 * @param string        $work_dir The restore's working directory.
 	 * @param callable|null $log      Called with one line of plain text.
+	 * @param string        $file     File name within it.
 	 * @return array { captured, restored, changed, error }
 	 */
-	public static function reapply( $work_dir, $log = null ) {
+	public static function reapply( $work_dir, $log = null, $file = self::FILE ) {
 		$report = array(
 			'captured' => false,
 			'restored' => false,
@@ -138,7 +166,7 @@ class Identity {
 		);
 		$log    = is_callable( $log ) ? $log : null;
 
-		$path = rtrim( (string) $work_dir, '/\\' ) . '/' . self::FILE;
+		$path = rtrim( (string) $work_dir, '/\\' ) . '/' . self::name( $file );
 		if ( ! is_file( $path ) ) {
 			// A restore that began before this existed, or a capture that could
 			// not be written. Say so: the site may now be answering under the
@@ -147,6 +175,7 @@ class Identity {
 			if ( $log ) {
 				call_user_func( $log, $report['error'] );
 			}
+			self::carry_live_rows( $log );
 			return $report;
 		}
 
@@ -157,6 +186,7 @@ class Identity {
 			if ( $log ) {
 				call_user_func( $log, $report['error'] );
 			}
+			self::carry_live_rows( $log );
 			return $report;
 		}
 
@@ -190,6 +220,10 @@ class Identity {
 			$report['restored'] = true;
 		}
 
+		@unlink( $path ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.unlink_unlink
+
+		self::carry_live_rows( $log );
+
 		if ( $log ) {
 			call_user_func(
 				$log,
@@ -204,6 +238,44 @@ class Identity {
 		}
 
 		return $report;
+	}
+
+	/**
+	 * Put back the option rows that describe the site as it is now and that
+	 * backups leave out: the activity log's epoch (1.60.0), and whether visitors see the maintenance page
+	 * (1.59.0, `Support\Maintenance_Mode`) — a page the agency may have put up
+	 * for this very restore must not vanish at the swap. Runs whether or not
+	 * the credentials could be put back. Guarded: an interrupted update may
+	 * lack the class.
+	 *
+	 * @param callable|null $log Called with one line of plain text.
+	 * @return void
+	 */
+	private static function carry_live_rows( $log ) {
+		// The activity log's epoch (1.60.0): the log table is never in a
+		// backup and survives the restore, so the row describing it must too,
+		// or the hub would be told to read the whole log again.
+		if ( class_exists( Activity_Log::class ) && method_exists( Activity_Log::class, 'carry_across_restore' ) ) {
+			try {
+				wp_cache_flush();
+				Activity_Log::carry_across_restore();
+			} catch ( \Throwable $e ) {
+				unset( $e );
+			}
+		}
+		if ( ! class_exists( Maintenance_Mode::class ) || ! method_exists( Maintenance_Mode::class, 'carry_across_restore' ) ) {
+			return;
+		}
+		try {
+			// The pre-swap row may still be cached, which would make the write
+			// below a no-op against a table that no longer has it.
+			wp_cache_flush();
+			if ( 'kept_on' === Maintenance_Mode::carry_across_restore() && $log ) {
+				call_user_func( $log, 'Maintenance mode was on before the restore and stays on.' );
+			}
+		} catch ( \Throwable $e ) {
+			return;
+		}
 	}
 
 	/**

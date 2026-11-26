@@ -67,6 +67,20 @@ class Cron_Runner {
 					$args      = isset( $event['args'] ) ? (array) $event['args'] : array();
 					$recurring = ! empty( $event['schedule'] );
 
+					// The array above is this request's copy from when the run
+					// began, and every unschedule below writes a whole array
+					// back. A scan or backup tick runs ~20 s inside this loop,
+					// and a cancel or a new trigger that cleared events from
+					// another request meanwhile was written over by the next
+					// unschedule — the cleared ticks came back. Read it fresh
+					// before each change, and skip an event no longer queued:
+					// someone cleared it, or another cron request ran it.
+					self::fresh_cron();
+					$current = _get_cron_array();
+					if ( ! isset( $current[ $timestamp ][ $hook ][ $key ] ) ) {
+						continue;
+					}
+
 					// Reschedule a recurring event before firing it (core order), so
 					// a hook that fatals still has its next occurrence queued. The
 					// interval comes from the named schedule, not a parameter — this
@@ -112,6 +126,19 @@ class Cron_Runner {
 		}
 
 		return $this->report( $events, $ran, $failed, $due_total, $overbudget, $started );
+	}
+
+	/**
+	 * Drop this request's cached copy of the cron array (as
+	 * `Scan_Manager::fresh_cron()` and the backup do), so the next read is
+	 * the database's. A persistent object cache shares one copy already;
+	 * this costs it a re-read.
+	 */
+	private static function fresh_cron() {
+		if ( function_exists( 'wp_cache_delete' ) ) {
+			wp_cache_delete( 'alloptions', 'options' );
+			wp_cache_delete( 'cron', 'options' );
+		}
 	}
 
 	/**

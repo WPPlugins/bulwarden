@@ -41,6 +41,7 @@ $provider       = trim( (string) $branding['agency_name'] );
 $support_email  = trim( (string) $branding['support_email'] );
 $logo_url       = trim( (string) $branding['logo_url'] );
 $site_host      = (string) wp_parse_url( home_url(), PHP_URL_HOST );
+$signup_url     = \JGMaintenance\Support\Intro_Request::signup_url();
 $now            = time();
 
 /*
@@ -179,7 +180,14 @@ $severity_labels = array(
 						<div class="bulw-step__body">
 							<h3 class="bulw-step__title"><?php echo esc_html( $copy['title'] ); ?></h3>
 							<p class="bulw-step__text"><?php echo esc_html( $step_is_done ? $copy['done'] : $copy['todo'] ); ?></p>
-							<?php if ( $is_current ) : ?>
+							<?php if ( $is_current && 'connect' === $step_key && '' !== $signup_url ) : ?>
+								<p class="bulw-step__text"><?php esc_html_e( 'No provider and no hub account yet? Start a free trial on the Bulwarden hub — you will get an email to set your password — then choose “Connect a site” there and paste the connect string.', 'bulwarden' ); ?></p>
+								<a class="button button-primary" href="<?php echo esc_url( $signup_url ); ?>" target="_blank" rel="noopener noreferrer">
+									<?php esc_html_e( 'Start a free trial', 'bulwarden' ); ?>
+									<span class="screen-reader-text"><?php esc_html_e( '(opens in a new tab)', 'bulwarden' ); ?></span>
+								</a>
+								<a class="button" href="<?php echo esc_attr( $copy['anchor'] ); ?>"><?php echo esc_html( $copy['action'] ); ?></a>
+							<?php elseif ( $is_current ) : ?>
 								<a class="button button-primary" href="<?php echo esc_attr( $copy['anchor'] ); ?>"><?php echo esc_html( $copy['action'] ); ?></a>
 							<?php endif; ?>
 						</div>
@@ -296,17 +304,20 @@ $severity_labels = array(
 		);
 
 		// What the scan is looking *for*, as distinct from when it last ran.
-		// A site that has never reached its hub scans with the table this
-		// plugin ships, which is a working scanner and not an error — so this
-		// tile says which of the two is true rather than treating one as a
-		// failure.
+		// Since 1.42.0 the plugin ships no signatures and every one of them
+		// comes from the provider, so a site that has not received them scans
+		// without — which is a gap to show, and only a warning once there is a
+		// provider that should have sent them.
 		$rule_version = isset( $rule_summary['version'] ) ? (string) $rule_summary['version'] : '';
 		$rule_fetched = isset( $rule_summary['fetched_at'] ) ? (int) $rule_summary['fetched_at'] : 0;
-		if ( '' === $rule_version || $rule_fetched <= 0 ) {
+		$rule_builtin = isset( $rule_summary['builtin'] ) ? (int) $rule_summary['builtin'] : null;
+		if ( '' === $rule_version || $rule_fetched <= 0 || null === $rule_builtin ) {
 			$rule_tile = array(
-				'state' => 'idle',
-				'value' => __( 'Built in', 'bulwarden' ),
-				'meta'  => __( 'No update received from your provider yet', 'bulwarden' ),
+				'state' => $is_connected ? 'warn' : 'idle',
+				'value' => __( 'Not received yet', 'bulwarden' ),
+				'meta'  => $is_connected
+					? __( 'Fetched from your provider before the next scan', 'bulwarden' )
+					: __( 'Sent by your provider once the site is connected', 'bulwarden' ),
 			);
 		} else {
 			$rule_added     = isset( $rule_summary['added'] ) ? (int) $rule_summary['added'] : 0;
@@ -940,6 +951,50 @@ $severity_labels = array(
 						</div>
 					</form>
 
+					<?php
+					/*
+					 * Site activity (Support\Activity_Log): what this site records
+					 * about what happens on it and hands to the provider. The owner
+					 * may turn it off; the provider then sees that it is off.
+					 */
+					?>
+					<form method="post" action="<?php echo esc_url( $action_url ); ?>" class="bulw-field bulw-field--stacked" id="bulw-activity-form">
+						<input type="hidden" name="action" value="bulw_save_activity" />
+						<?php wp_nonce_field( 'bulw_save_activity' ); ?>
+						<label class="bulw-field__label" for="bulw-activity-enabled"><?php esc_html_e( 'Site activity', 'bulwarden' ); ?></label>
+						<div class="bulw-field__control">
+							<label>
+								<input type="checkbox" id="bulw-activity-enabled" name="activity_log_enabled" value="1" <?php checked( (bool) \JGMaintenance\Support\Settings_Store::get( 'client.activity_log_enabled', true ) ); ?> />
+								<?php esc_html_e( 'Record what happens on this site and share it with your provider', 'bulwarden' ); ?>
+							</label>
+							<p class="bulw-help"><?php esc_html_e( 'Sign-ins, new and deleted accounts, role and password changes, plugin, theme and WordPress updates, published and deleted content, changes to key settings and file editor saves, with the account and a shortened IP address. Passwords are never recorded, failed sign-ins are only counted, and entries are kept for 90 days. Untick to stop recording.', 'bulwarden' ); ?></p>
+							<button type="submit" class="button"><?php esc_html_e( 'Save', 'bulwarden' ); ?></button>
+						</div>
+					</form>
+
+					<?php
+					/*
+					 * Form checks (Support\Form_Check): the owner's veto over the
+					 * two things the provider's form check writes — a delivery
+					 * check email and test submissions. The read-only report
+					 * (forms, entry counts, mail settings present) is not
+					 * affected.
+					 */
+					?>
+					<form method="post" action="<?php echo esc_url( $action_url ); ?>" class="bulw-field bulw-field--stacked" id="bulw-forms-form">
+						<input type="hidden" name="action" value="bulw_save_forms" />
+						<?php wp_nonce_field( 'bulw_save_forms' ); ?>
+						<label class="bulw-field__label" for="bulw-forms-enabled"><?php esc_html_e( 'Form checks', 'bulwarden' ); ?></label>
+						<div class="bulw-field__control">
+							<label>
+								<input type="checkbox" id="bulw-forms-enabled" name="form_tests_enabled" value="1" <?php checked( (bool) \JGMaintenance\Support\Settings_Store::get( 'client.form_tests_enabled', true ) ); ?> />
+								<?php esc_html_e( 'Let your provider check that this site’s email and forms still work', 'bulwarden' ); ?>
+							</label>
+							<p class="bulw-help"><?php esc_html_e( 'Your provider can send a short check email from this site to its own address, and, for forms they have switched on, submit a test entry named “Bulwarden form check”. During a test every email the form sends goes to your provider’s check address instead of its usual recipients, and the test entry is deleted straight afterwards. Forms that take payments are never tested. Other things a form does when submitted, such as adding a contact to a mailing list, do happen. Untick to stop both; your provider still sees which forms exist and when they were last used.', 'bulwarden' ); ?></p>
+							<button type="submit" class="button"><?php esc_html_e( 'Save', 'bulwarden' ); ?></button>
+						</div>
+					</form>
+
 					<div class="bulw-danger">
 						<p class="bulw-danger__text"><?php esc_html_e( 'Regenerating issues a new key and secret. Anyone holding the old pair — including your provider — is disconnected until you hand over the new connect string.', 'bulwarden' ); ?></p>
 						<form id="bulw-regen-keys-form" method="post" action="<?php echo esc_url( $action_url ); ?>">
@@ -968,13 +1023,13 @@ $severity_labels = array(
 				<section class="bulw-card" id="bulw-no-provider" aria-labelledby="bulw-no-provider-title">
 					<header class="bulw-card__head">
 						<div class="bulw-card__heading">
-							<h2 class="bulw-card__title" id="bulw-no-provider-title"><?php esc_html_e( 'No maintenance provider?', 'bulwarden' ); ?></h2>
+							<h2 class="bulw-card__title" id="bulw-no-provider-title"><?php esc_html_e( 'Rather not do it yourself?', 'bulwarden' ); ?></h2>
 							<p class="bulw-card__sub"><?php esc_html_e( 'Tell Bulwarden about this site and somebody will get back to you.', 'bulwarden' ); ?></p>
 						</div>
 					</header>
 					<div class="bulw-card__body">
 						<p class="bulw-help">
-							<?php esc_html_e( 'This plugin is the site half of a managed service: on its own it waits to be told what to do. If nobody looks after this site yet, send us a note and we will reply by email.', 'bulwarden' ); ?>
+							<?php esc_html_e( 'This plugin is the site half of a managed service: on its own it waits to be told what to do. If you would like somebody to look after this site for you, send us a note and we will reply by email.', 'bulwarden' ); ?>
 						</p>
 						<?php if ( $intro_cooldown > 0 ) : ?>
 							<p class="bulw-help">

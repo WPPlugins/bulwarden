@@ -3,7 +3,7 @@
  * Plugin Name:       Bulwarden
  * Plugin URI:        https://bulwarden.net
  * Description:        Site agent for remote health monitoring, malware and server-configuration scanning, email-delivery monitoring, zero-knowledge encrypted backups and remote core/plugin/theme updates, driven by a Bulwarden hub you connect it to.
- * Version:           1.33.0
+ * Version:           1.69.0
  * Requires at least: 6.0
  * Requires PHP:      7.4
  * Author:            Justin Gloeckl
@@ -17,7 +17,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'BULW_VERSION', '1.33.0' );
+define( 'BULW_VERSION', '1.69.0' );
 define( 'BULW_PLUGIN_FILE', __FILE__ );
 define( 'BULW_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'BULW_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
@@ -31,6 +31,13 @@ define( 'BULW_REST_NAMESPACE', 'jgm/v1' );
 
 require_once BULW_PLUGIN_DIR . 'includes/Autoloader.php';
 \JGMaintenance\Autoloader::register();
+
+/*
+ * Switches off a plugin that arrived in the last few days and fatals the whole
+ * site (see Support\Crash_Guard). Armed at file load so the shutdown function
+ * is in place before any later plugin's code runs.
+ */
+\JGMaintenance\Support\Crash_Guard::arm();
 
 /*
  * A hub-triggered page trace. The site fetches one of its own front-end pages
